@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fawri</title>
+  <link rel="icon" href="/static/fawri.ico?v=6" />
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
+</head>
+<body>
+  <div class="cursor-light" aria-hidden="true"></div>
+  <div class="shell">
+    <header class="topbar">
+      <div class="brand">
+        <img class="brand-mark" src="/static/fawri_logo_transparent.png" alt="Fawri" />
+        <span>Fawri</span>
+        <span id="ollama-dot" class="status-dot" title="Status"></span>
+      </div>
+
+      <div class="topbar-controls">
+        <select id="model-select" class="control-select" title="Active model"></select>
+        <button id="btn-undo" class="btn" type="button" title="Undo last file change">Undo (0)</button>
+        <button id="btn-clear" class="btn" type="button" title="New conversation">New</button>
+        <button id="btn-drawer" class="btn" type="button" title="History, Tasks & Settings">Panel</button>
+      </div>
+    </header>
+
+    <main id="workspace" class="workspace drawer-hidden">
+      <section id="chat-pane" class="chat-pane is-empty">
+        <div id="messages" class="messages">
+          <div id="messages-inner" class="messages-inner">
+            <div id="empty-state" class="empty-state">
+              <div>
+                <h1 class="empty-title" dir="auto">كيف أساعدك اليوم؟</h1>
+                <p class="empty-sub" dir="auto">اكتب أو تحدث بأي أمر بالعربية أو الإنجليزية.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="composer-wrap">
+          <div class="composer">
+            <textarea
+              id="prompt-input"
+              rows="1"
+              dir="auto"
+              placeholder="اكتب أمرك هنا..."
+            ></textarea>
+            <button id="mic-btn" class="btn" type="button" title="Push to talk" aria-label="Voice input" style="padding:0 8px;">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="9" y="2" width="6" height="12" rx="3" />
+                <path d="M5 10v2a7 7 0 0 0 14 0v-2" />
+                <line x1="12" y1="19" x2="12" y2="22" />
+              </svg>
+            </button>
+            <button id="live-btn" class="btn" type="button" title="Live voice mode" aria-label="Live voice mode">Live</button>
+            <button id="stop-btn" class="btn" type="button" hidden style="color:var(--danger);">Stop</button>
+            <button id="send-btn" class="btn primary" type="button">Send</button>
+          </div>
+          <div class="quick-grid quick-under-composer">
+            <button class="quick-card" type="button" data-prompt="حالة الجهاز والرام والمساحة المتاحة">حالة الجهاز</button>
+            <button class="quick-card" type="button" data-prompt="list files on my Desktop">ملفات سطح المكتب</button>
+            <button class="quick-card" type="button" data-prompt="نظم التنزيلات معاينة">تنظيم التنزيلات</button>
+            <button class="quick-card" type="button" data-prompt="اعرض البرامج المثبتة">البرامج المثبتة</button>
+          </div>
+          <div class="composer-hint">
+            <span id="conn-label">Connecting…</span>
+            <span id="tools-label">39 tools</span>
+          </div>
+        </div>
+      </section>
+
+      <aside class="drawer">
+        <div class="drawer-tabs">
+          <button id="tab-history" class="drawer-tab active" type="button">History</button>
+          <button id="tab-tasks" class="drawer-tab" type="button">Tasks</button>
+          <button id="tab-settings" class="drawer-tab" type="button">Settings</button>
+        </div>
+        <div id="pane-history" class="drawer-body"></div>
+        <div id="pane-tasks" class="drawer-body" hidden>
+          <div class="setting-row" style="padding-top:2px;">
+            <div class="setting-label">
+              <span>Local Search Index</span>
+              <span id="index-count-badge" class="badge">0 files</span>
+            </div>
+            <div style="display:flex;gap:6px;margin-top:4px;">
+              <input id="index-dir-input" class="setting-input" style="flex:1;" type="text" placeholder="~/Documents" />
+              <button id="btn-index-folder" class="btn active" type="button">Index</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <div class="setting-label"><span>Add recurring task</span></div>
+            <input id="sched-name" class="setting-input" type="text" placeholder="Task name" />
+            <input id="sched-prompt" class="setting-input" type="text" dir="auto" placeholder="مثال: نظم التنزيلات" />
+            <div style="display:flex;gap:6px;">
+              <select id="sched-type" class="control-select" style="flex:1;">
+                <option value="weekly">Weekly</option>
+                <option value="daily">Daily</option>
+                <option value="interval">Every 60m</option>
+              </select>
+              <input id="sched-time" class="setting-input" style="width:76px;" type="text" value="09:00" />
+            </div>
+            <button id="btn-add-sched" class="btn primary" type="button" style="margin-top:4px;">Add schedule</button>
+          </div>
+          <div id="sched-list" class="steps-list" style="margin-top:6px;"></div>
+        </div>
+        <div id="pane-settings" class="drawer-body" hidden>
+          <div class="setting-row" style="padding-top:2px;">
+            <div class="setting-label">
+              <span>System</span>
+              <span id="hotkey-chip" class="metric-chip">Alt+Space</span>
+            </div>
+            <span id="ram-chip" class="metric-chip" style="align-self:flex-start;">RAM —</span>
+          </div>
+          <div class="setting-row">
+            <label class="setting-label" for="provider-select">Cloud provider</label>
+            <select id="provider-select" class="control-select">
+              <option value="gemini">Gemini</option>
+              <option value="groq">Groq</option>
+              <option value="openai">OpenAI</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="custom">Custom API</option>
+            </select>
+            <div style="display:flex;gap:6px;margin-top:4px;">
+              <button id="toggle-fast" class="btn active" type="button" style="flex:1;">Fast</button>
+              <button id="toggle-route" class="btn active" type="button" style="flex:1;">Route</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label class="setting-label" for="cfg-fast">
+              <span>Fast-Path</span>
+              <input id="cfg-fast" type="checkbox" />
+            </label>
+          </div>
+          <div class="setting-row">
+            <label class="setting-label" for="cfg-route">
+              <span>Smart Tool Routing</span>
+              <input id="cfg-route" type="checkbox" />
+            </label>
+          </div>
+          <div class="setting-row">
+            <label class="setting-label" for="cfg-stream">
+              <span>Live Streaming</span>
+              <input id="cfg-stream" type="checkbox" />
+            </label>
+          </div>
+          <div class="setting-row">
+            <label class="setting-label" for="cfg-max-steps">Max steps</label>
+            <input id="cfg-max-steps" class="setting-input" type="number" min="1" max="30" />
+          </div>
+          <div class="setting-row">
+            <label class="setting-label" for="cfg-temp">Temperature</label>
+            <input id="cfg-temp" class="setting-input" type="number" min="0" max="1.5" step="0.05" />
+          </div>
+          <div class="setting-row">
+            <label class="setting-label" for="cfg-cloud-model">Model override</label>
+            <input id="cfg-cloud-model" class="setting-input" type="text" placeholder="auto" />
+          </div>
+          <div class="setting-row">
+            <label class="setting-label" for="cfg-cloud-url">Custom base URL</label>
+            <input id="cfg-cloud-url" class="setting-input" type="text" placeholder="https://.../v1" />
+          </div>
+          <div class="setting-row">
+            <label class="setting-label" for="cfg-voice-auto">
+              <span>Auto-execute voice</span>
+              <input id="cfg-voice-auto" type="checkbox" />
+            </label>
+          </div>
+          <div class="setting-row">
+            <label class="setting-label" for="cfg-voice-tts">
+              <span>Speak replies aloud</span>
+              <input id="cfg-voice-tts" type="checkbox" />
+            </label>
+          </div>
+          <div class="setting-row">
+            <label class="setting-label" for="cfg-voice-engine">Voice engine</label>
+            <div style="display:flex;gap:6px;">
+              <select id="cfg-voice-engine" class="control-select" style="flex:1;">
+                <option value="edge">Edge Neural</option>
+                <option value="browser">Windows Voice</option>
+              </select>
+              <button id="btn-test-tts" class="btn active" type="button">Test</button>
+            </div>
+          </div>
+          <div class="setting-row">
+            <label class="setting-label" for="cfg-voice-lang">Voice language</label>
+            <select id="cfg-voice-lang" class="control-select">
+              <option value="auto">Auto (AR + EN)</option>
+              <option value="ar">Arabic</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+          <div class="setting-row">
+            <label class="setting-label" for="cfg-voice-silence">Silence cutoff (ms)</label>
+            <input id="cfg-voice-silence" class="setting-input" type="number" min="500" max="4000" step="100" />
+          </div>
+          <div class="setting-row">
+            <div class="setting-label">
+              <span>.env API keys</span>
+              <button id="btn-reload-env" class="btn active" type="button" style="height:24px;font-size:11px;">Reload</button>
+            </div>
+            <div id="env-status-list" class="setting-desc" style="font-family:var(--font-mono);line-height:1.7;"></div>
+            <div id="env-path-label" class="setting-desc" style="word-break:break-all;"></div>
+          </div>
+          <button id="btn-save-settings" class="btn primary" type="button" style="margin-top:10px;">Save settings</button>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <div id="toasts" class="toast-container"></div>
+  <script src="/static/motion.js?v=6"></script>
+  <script src="/static/voice.js?v=6"></script>
+  <script src="/static/app.js?v=7"></script>
+</body>
+</html>

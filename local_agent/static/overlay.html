@@ -1,0 +1,416 @@
+<!DOCTYPE html>
+<html lang="ar">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Fawri Bar</title>
+  <link rel="icon" href="/static/fawri.ico?v=5" />
+  <link rel="stylesheet" href="/static/styles.css?v=5" />
+  <style>
+    html, body {
+      margin: 0;
+      padding: 0;
+      height: 100%;
+      overflow: hidden;
+      background: linear-gradient(135deg, #b8c6d0 0%, #dde6ec 55%, #eef3f6 100%);
+    }
+    body::before, body::after {
+      display: none !important;
+    }
+    .bar-shell {
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      padding: 7px 9px;
+    }
+    .bar-row {
+      width: 100%;
+      height: 100%;
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 0 9px 0 13px;
+      background: rgba(255, 255, 255, 0.64);
+      backdrop-filter: blur(26px) saturate(150%);
+      -webkit-backdrop-filter: blur(26px) saturate(150%);
+      border: 1px solid rgba(255, 255, 255, 0.88);
+      border-radius: 999px;
+      box-shadow: 0 10px 26px rgba(24, 42, 54, 0.16), inset 0 1px 0 rgba(255, 255, 255, 0.95);
+      transition: background 0.15s ease, box-shadow 0.15s ease;
+    }
+    .bar-row:focus-within {
+      background: rgba(255, 255, 255, 0.82);
+      box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.95), 0 0 18px rgba(103, 215, 230, 0.42), 0 10px 26px rgba(24, 42, 54, 0.16);
+    }
+    .bar-input {
+      flex: 1;
+      min-width: 0;
+      background: transparent;
+      border: none;
+      outline: none;
+      font-size: 14.5px;
+      color: #111c24;
+      padding: 2px 4px;
+    }
+    .bar-input::placeholder {
+      color: #5d707d;
+    }
+    .mini-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 999px;
+      background: #1e8ea0;
+      box-shadow: 0 0 8px rgba(103, 215, 230, 0.85);
+      flex-shrink: 0;
+    }
+    .mini-dot.err {
+      background: #b91c1c;
+      box-shadow: none;
+    }
+    .mini-dot.off {
+      background: rgba(17, 28, 36, 0.3);
+      box-shadow: none;
+    }
+    .mini-spin {
+      width: 12px;
+      height: 12px;
+      border: 2px solid rgba(17, 28, 36, 0.16);
+      border-top-color: #1e8ea0;
+      border-radius: 999px;
+      animation: spin 0.72s linear infinite;
+      flex-shrink: 0;
+    }
+    .icon-btn {
+      width: 30px;
+      height: 30px;
+      padding: 0;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: transparent;
+      color: #425461;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      flex-shrink: 0;
+      transition: background 0.14s ease, color 0.14s ease;
+    }
+    .icon-btn:hover {
+      background: rgba(255, 255, 255, 0.85);
+      color: #111c24;
+    }
+    .model-pick {
+      height: 29px;
+      max-width: 108px;
+      padding: 0 8px;
+      background: rgba(255, 255, 255, 0.56);
+      border: 1px solid rgba(17, 28, 36, 0.11);
+      border-radius: 999px;
+      color: #1f303b;
+      font-size: 11px;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .model-pick:focus,
+    .model-pick:hover {
+      outline: none;
+      background: rgba(255, 255, 255, 0.9);
+      border-color: rgba(30, 142, 160, 0.35);
+      color: #111c24;
+    }
+    #ov-send, #ov-stop {
+      border-radius: 999px !important;
+      height: 30px !important;
+      padding: 0 15px !important;
+      font-size: 12.5px !important;
+    }
+    #ov-send {
+      background: #122027 !important;
+      color: #f4f8fa !important;
+      border-color: #122027 !important;
+    }
+    #ov-stop {
+      background: rgba(220, 38, 38, 0.14) !important;
+      color: #b91c1c !important;
+      border-color: rgba(185, 28, 28, 0.35) !important;
+    }
+  </style>
+</head>
+<body>
+  <div class="bar-shell">
+    <div id="bar-row" class="bar-row">
+      <img src="/static/fawri_logo_transparent.png" alt="Fawri" style="width:24px;height:24px;object-fit:contain;flex-shrink:0;filter:brightness(0.24) contrast(1.2);" />
+
+      <span id="state-dot" class="mini-dot off" title="Connecting…"></span>
+      <span id="state-spin" class="mini-spin" hidden title="Working…"></span>
+
+      <input
+        id="ov-input"
+        class="bar-input"
+        type="text"
+        placeholder="اكتب أمرك أو تحدث..."
+        autofocus
+        dir="auto"
+      />
+
+      <button id="ov-mic" class="icon-btn" type="button" title="Push to talk (click to speak)" aria-label="Voice input">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <rect x="9" y="2" width="6" height="12" rx="3" />
+          <path d="M5 10v2a7 7 0 0 0 14 0v-2" />
+          <line x1="12" y1="19" x2="12" y2="22" />
+        </svg>
+      </button>
+      <button id="ov-live" class="icon-btn" type="button" title="Live voice mode (auto-listen & execute)" aria-label="Live voice mode">
+        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 12h2l2-5 3 10 3-13 3 12 2-4h5" />
+        </svg>
+      </button>
+      <select id="ov-model" class="model-pick" title="Switch AI model"></select>
+      <button id="ov-stop" class="btn" type="button" hidden style="height:28px;padding:0 10px;border-color:var(--danger);color:var(--danger);">Stop</button>
+      <button id="ov-send" class="btn primary" type="button" style="height:28px;padding:0 12px;">Send</button>
+      <button id="ov-open-full" class="icon-btn" type="button" title="Open full window">↗</button>
+      <button id="ov-close" class="icon-btn" type="button" title="Close bar">×</button>
+    </div>
+  </div>
+
+  <script src="/static/motion.js?v=5"></script>
+  <script src="/static/voice.js?v=5"></script>
+  <script>
+    const inputEl = document.getElementById("ov-input");
+    const micBtn = document.getElementById("ov-mic");
+    const liveBtn = document.getElementById("ov-live");
+    const modelSel = document.getElementById("ov-model");
+    const sendBtn = document.getElementById("ov-send");
+    const stopBtn = document.getElementById("ov-stop");
+    const dotEl = document.getElementById("state-dot");
+    const spinEl = document.getElementById("state-spin");
+    const barRow = document.getElementById("bar-row");
+    const fullBtn = document.getElementById("ov-open-full");
+    const closeBtn = document.getElementById("ov-close");
+
+    let ws = null;
+    let running = false;
+    let voiceCfg = { autoSend: true, ttsEnabled: false, ttsEngine: "edge", language: "auto", silenceMs: 1200 };
+    let voiceCtrl = null;
+
+    function setState(mode, titleText = "") {
+      if (mode === "busy") {
+        dotEl.hidden = true;
+        spinEl.hidden = false;
+        spinEl.title = titleText || "Working…";
+        running = true;
+        sendBtn.hidden = true;
+        stopBtn.hidden = false;
+      } else {
+        spinEl.hidden = true;
+        dotEl.hidden = false;
+        dotEl.className = mode === "err" ? "mini-dot err" : mode === "off" ? "mini-dot off" : "mini-dot";
+        dotEl.title = titleText || "Ready";
+        running = false;
+        stopBtn.hidden = true;
+        sendBtn.hidden = false;
+        inputEl.focus();
+      }
+      if (titleText) barRow.title = titleText;
+    }
+
+    function connectWS() {
+      const proto = location.protocol === "https:" ? "wss" : "ws";
+      ws = new WebSocket(`${proto}://${location.host}/ws/chat`);
+      ws.onopen = () => setState("ok", "Ready");
+      ws.onclose = () => {
+        setState("off", "Reconnecting…");
+        setTimeout(connectWS, 1500);
+      };
+      ws.onmessage = (ev) => {
+        const msg = JSON.parse(ev.data);
+        const d = msg.data || {};
+        if (msg.type === "error") {
+          setState("err", d.message || "Error");
+        } else if (msg.type === "assistant_message" && d.text) {
+          barRow.title = String(d.text).slice(0, 300);
+          if (voiceCfg.ttsEnabled && window.LocalAgentVoice) {
+            window.LocalAgentVoice.speakReply(d.text, { engine: voiceCfg.ttsEngine });
+          }
+        } else if (msg.type === "done") {
+          const usedModel = d.model && d.model !== "fast-path" ? ` · ${shortLabel(d.model)}` : "";
+          const liveNote = voiceCtrl && voiceCtrl.isLive() ? " · Live listening" : "";
+          setState("ok", `Done (${d.elapsed_sec}s)${usedModel}${liveNote}`);
+        }
+      };
+    }
+
+    function submitText(text) {
+      const clean = String(text || "").trim();
+      if (!clean || running || !ws || ws.readyState !== 1) return;
+      inputEl.value = "";
+      setState("busy", "Working in background…");
+      ws.send(JSON.stringify({ action: "run", prompt: clean }));
+    }
+
+    function submit() {
+      submitText(inputEl.value);
+    }
+
+    sendBtn.addEventListener("click", submit);
+    stopBtn.addEventListener("click", () => {
+      if (window.LocalAgentVoice) window.LocalAgentVoice.stopSpeaking();
+      fetch("/api/stop", { method: "POST" }).catch(() => {});
+    });
+    inputEl.addEventListener("keydown", (e) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        submit();
+      }
+    });
+    fullBtn.addEventListener("click", async () => {
+      try {
+        const res = await fetch("/api/window/open-full", { method: "POST" });
+        if (!res.ok) throw new Error("failed");
+        window.close();
+      } catch (_) {
+        window.open("/", "_blank", "width=1160,height=780");
+      }
+    });
+    closeBtn.addEventListener("click", () => {
+      window.close();
+    });
+
+    function shortLabel(modelName) {
+      if (modelName === "auto") return "Auto";
+      return String(modelName || "")
+        .replace(/^openai\//, "")
+        .replace(/^qwen\//, "")
+        .replace(/^nvidia\//, "")
+        .replace(/^google\//, "")
+        .replace(/^z-ai\//, "")
+        .replace(/^openrouter\//, "or-")
+        .replace(/:free$/, "")
+        .replace(/^nemotron-3\.5-super-vl$/, "nemo-vl")
+        .replace(/^nemotron-3\.5-lightning$/, "nemo-lt")
+        .replace(/^gemma-4-31b-it$/, "gemma4")
+        .replace(/^gemini-/, "")
+        .replace(/-preview$/, "")
+        .replace(/-flash-lite$/, "-lite");
+    }
+
+    async function loadModels() {
+      try {
+        const res = await fetch("/api/models");
+        const data = await res.json();
+        const ready = data.configured_providers || {};
+        const presets = data.cloud_presets || {};
+        const activeProv = data.provider || "gemini";
+        const activeModel = data.active_model || "auto";
+
+        const choices = [{ value: "auto", label: "Auto", title: "Auto (Groq 120B/20B for text + Gemini 3 Flash for Vision + OpenRouter backup)" }];
+        const seen = new Set(["auto"]);
+        for (const [provName, info] of Object.entries(presets)) {
+          if (!ready[provName]) continue;
+          for (const m of info.models || []) {
+            const val = `${provName}::${m}`;
+            if (seen.has(val)) continue;
+            seen.add(val);
+            const tag = provName === "groq" ? "G:" : provName === "openrouter" ? "OR:" : provName === "gemini" ? "" : `${provName}:`;
+            choices.push({ value: val, label: `${tag}${shortLabel(m)}`, title: `${provName} / ${m}` });
+          }
+        }
+        const activeVal = activeModel === "auto" ? "auto" : `${activeProv}::${activeModel}`;
+        modelSel.innerHTML = "";
+        for (const c of choices) {
+          const opt = document.createElement("option");
+          opt.value = c.value;
+          opt.textContent = c.label;
+          opt.title = c.title;
+          if (c.value === activeVal) opt.selected = true;
+          modelSel.appendChild(opt);
+        }
+        modelSel.title = activeModel === "auto" ? "Auto (best across Groq + Gemini + OpenRouter)" : `${activeProv} / ${activeModel}`;
+      } catch (_) {}
+    }
+
+    modelSel.addEventListener("change", async () => {
+      const val = modelSel.value;
+      let patch = { cloud_model: "auto" };
+      if (val !== "auto" && val.includes("::")) {
+        const [prov, mod] = val.split("::", 2);
+        patch = { provider: prov, cloud_model: mod };
+      }
+      try {
+        const r = await fetch("/api/config", {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        if (r.ok) {
+          modelSel.title = val === "auto" ? "Auto (best across Groq + Gemini + OpenRouter)" : val.replace("::", " / ");
+          barRow.title = `Switched to ${modelSel.title}`;
+        }
+      } catch (_) {}
+      inputEl.focus();
+    });
+
+    async function loadVoiceCfg() {
+      try {
+        const res = await fetch("/api/status");
+        const st = await res.json();
+        voiceCfg = {
+          autoSend: st.voice_auto_send !== false,
+          ttsEnabled: !!st.voice_tts_enabled,
+          ttsEngine: st.voice_tts_engine || "edge",
+          language: st.voice_language || "auto",
+          silenceMs: Number(st.voice_silence_ms || 1200),
+        };
+      } catch (_) {}
+    }
+
+    if (window.LocalAgentVoice) {
+      voiceCtrl = window.LocalAgentVoice.createVoiceController({
+        micBtn,
+        liveBtn,
+        isAgentBusy: () => running,
+        getConfig: () => ({ language: voiceCfg.language, silenceMs: voiceCfg.silenceMs }),
+        onState: (mode, note) => {
+          if (running) return;
+          if (mode === "transcribing") {
+            dotEl.hidden = true;
+            spinEl.hidden = false;
+            spinEl.title = note || "Transcribing…";
+          } else if (mode === "error") {
+            setState("err", note || "Voice error");
+          } else if (mode === "recording" || mode === "listening") {
+            spinEl.hidden = true;
+            dotEl.hidden = false;
+            dotEl.className = "mini-dot";
+            dotEl.title = note || "Listening…";
+            barRow.title = note || "Listening…";
+          } else if (mode === "idle") {
+            spinEl.hidden = true;
+            dotEl.hidden = false;
+            dotEl.className = "mini-dot";
+            dotEl.title = "Ready";
+          }
+        },
+        onTranscript: (text, mode) => {
+          if (voiceCfg.autoSend || mode === "live") {
+            submitText(text);
+          } else {
+            inputEl.value = text;
+            inputEl.focus();
+          }
+        },
+        onError: (msg) => {
+          barRow.title = msg;
+        },
+      });
+    }
+
+    loadVoiceCfg();
+    loadModels();
+    connectWS();
+    inputEl.focus();
+  </script>
+</body>
+</html>
