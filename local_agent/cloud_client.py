@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import os
 import re
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable
@@ -167,13 +168,17 @@ def extract_fallback_tool_calls(content: str, known_tools: set[str]) -> tuple[st
 
 
 def project_env_path() -> Path:
-    """Return path to the project root .env file."""
+    """Return path to the writable .env file (user home when running as a frozen Windows app)."""
+    if getattr(sys, "frozen", False):
+        return Path.home() / ".local-agent" / ".env"
     return Path(__file__).resolve().parent.parent / ".env"
 
 
 def load_local_env(extra_dirs: list[Path] | None = None) -> None:
     """Load KEY=VALUE pairs from local .env files into os.environ (without overwriting existing vars)."""
     candidates = [project_env_path(), Path.home() / ".local-agent" / ".env"]
+    if getattr(sys, "frozen", False):
+        candidates.insert(0, Path(sys.executable).resolve().parent / ".env")
     if extra_dirs:
         candidates.extend(d / ".env" for d in extra_dirs)
 

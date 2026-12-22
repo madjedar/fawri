@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import shutil
+import sys
 import threading
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -29,7 +30,16 @@ from local_agent.tools.search_index import LocalSearchIndex
 from local_agent.tools.system import get_ram_info_gb
 from local_agent.voice import VoiceError, synthesize_edge_tts, transcribe_audio
 
-STATIC_DIR = Path(__file__).resolve().parent / "static"
+def _static_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        meipass = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+        candidate = meipass / "local_agent" / "static"
+        if candidate.exists():
+            return candidate
+    return Path(__file__).resolve().parent / "static"
+
+
+STATIC_DIR = _static_dir()
 
 
 class RunRequest(BaseModel):

@@ -17,9 +17,30 @@ from PIL import Image, ImageDraw
 from local_agent.config import load_config
 from local_agent.hotkey import GlobalHotkeyListener, ensure_topmost_watchdog, open_app_window, open_bottom_bar
 
-ICON_PATH = Path(__file__).resolve().parent / "static" / "fawri.ico"
-LOGO_PNG_PATH = Path(__file__).resolve().parent / "static" / "fawri_logo_transparent.png"
-PROJECT_ROOT = Path(__file__).resolve().parent.parent
+def _package_dir() -> Path:
+    if getattr(sys, "frozen", False):
+        meipass = Path(getattr(sys, "_MEIPASS", Path(sys.executable).resolve().parent))
+        candidate = meipass / "local_agent"
+        if candidate.exists():
+            return candidate
+    return Path(__file__).resolve().parent
+
+
+ICON_PATH = _package_dir() / "static" / "fawri.ico"
+LOGO_PNG_PATH = _package_dir() / "static" / "fawri_logo_transparent.png"
+PROJECT_ROOT = (
+    Path(sys.executable).resolve().parent
+    if getattr(sys, "frozen", False)
+    else Path(__file__).resolve().parent.parent
+)
+
+
+def _app_launch_spec(*, silent: bool = False) -> tuple[Path, str, Path]:
+    """Return (target_exe, arguments, working_dir) for both frozen Fawri.exe and dev venv."""
+    if getattr(sys, "frozen", False):
+        exe = Path(sys.executable).resolve()
+        return exe, ("tray --silent" if silent else "tray"), exe.parent
+    return _pythonw_executable(), ("-m local_agent tray --silent" if silent else "-m local_agent tray"), PROJECT_ROOT
 
 
 def _startup_shortcut_path() -> Path:
@@ -56,6 +77,8 @@ def generate_icon_image(size: int = 256) -> Image.Image:
 
 def ensure_icon_file() -> Path:
     """Ensure multi-resolution Windows .ico file exists on disk."""
+    if getattr(sys, "frozen", False) and ICON_PATH.exists():
+        return ICON_PATH
     ICON_PATH.parent.mkdir(parents=True, exist_ok=True)
     img = generate_icon_image(256)
     img.save(
@@ -107,11 +130,12 @@ def set_autostart(enabled: bool) -> bool:
     startup_lnk = _startup_shortcut_path()
     if enabled:
         icon = ensure_icon_file()
+        target_exe, args, work_dir = _app_launch_spec(silent=True)
         _create_windows_shortcut(
             lnk_path=startup_lnk,
-            target_exe=_pythonw_executable(),
-            arguments="-m local_agent tray --silent",
-            work_dir=PROJECT_ROOT,
+            target_exe=target_exe,
+            arguments=args,
+            work_dir=work_dir,
             icon_path=icon,
             description="Fawri always-on background assistant (Alt+Space)",
         )
@@ -124,7 +148,7 @@ def set_autostart(enabled: bool) -> bool:
 def install_shortcuts(*, desktop: bool = True, autostart: bool = True) -> dict[str, str]:
     """Create Desktop & Windows Startup shortcuts pointing to the silent tray companion."""
     icon = ensure_icon_file()
-    pyw = _pythonw_executable()
+    target_exe, args, work_dir = _app_launch_spec(silent=False)
     created: dict[str, str] = {"icon": str(icon)}
     if desktop:
         old_desk = Path.home() / "Desktop" / "LocalAgent.lnk"
@@ -133,9 +157,9 @@ def install_shortcuts(*, desktop: bool = True, autostart: bool = True) -> dict[s
         desk_lnk = _desktop_shortcut_path()
         _create_windows_shortcut(
             lnk_path=desk_lnk,
-            target_exe=pyw,
-            arguments="-m local_agent tray",
-            work_dir=PROJECT_ROOT,
+            target_exe=target_exe,
+            arguments=args,
+            work_dir=work_dir,
             icon_path=icon,
             description="Fawri — Instant Desktop AI & Alt+Space Quick Bar",
         )
