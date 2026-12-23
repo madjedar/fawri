@@ -90,7 +90,9 @@ def test_transcribe_audio_and_endpoint(tmp_path: Path):
     cfg = AppConfig(data_dir=str(tmp_path / "d2"))
     app = create_app(config=cfg)
     client = TestClient(app)
-    with patch("local_agent.voice.get_provider_api_key", return_value=""):
+    with patch("local_agent.voice.get_provider_api_key", return_value=""), patch(
+        "local_agent.voice.load_cloud_session", return_value={}
+    ):
         r = client.post("/api/voice/transcribe", content=fake_bytes, headers={"Content-Type": "audio/webm"})
         assert r.status_code == 503
         assert "GROQ_API_KEY" in r.json()["detail"]

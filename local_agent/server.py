@@ -194,7 +194,7 @@ def create_app(config: AppConfig | None = None, *, active_hotkey: str = "Alt+Spa
             "memory_enabled": cfg.memory_enabled,
             "tool_routing_enabled": cfg.tool_routing_enabled,
             "stream_output": cfg.stream_output,
-            "voice_ready": bool(cloud_map.get("groq")),
+            "voice_ready": bool(cloud_map.get("groq")) or bool(cloud_map.get("fawri_cloud")),
             "voice_auto_send": cfg.voice_auto_send,
             "voice_tts_enabled": cfg.voice_tts_enabled,
             "voice_tts_engine": cfg.voice_tts_engine,
@@ -360,6 +360,7 @@ def create_app(config: AppConfig | None = None, *, active_hotkey: str = "Alt+Spa
                 filename=filename,
                 content_type=content_type,
                 language=language,
+                prefer_cloud=(state.config.provider == "fawri_cloud"),
             )
         except VoiceError as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc

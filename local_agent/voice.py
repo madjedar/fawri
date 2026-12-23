@@ -9,7 +9,7 @@ from typing import Any
 import httpx
 
 from local_agent.bidi import has_arabic
-from local_agent.cloud_client import get_provider_api_key
+from local_agent.cloud_client import PROVIDER_PRESETS, get_provider_api_key, load_cloud_session
 
 GROQ_TRANSCRIBE_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 DEFAULT_STT_MODEL = "whisper-large-v3-turbo"
@@ -71,30 +71,77 @@ def transcribe_audio(
     language: str = "auto",
     model: str = DEFAULT_STT_MODEL,
     timeout_sec: float = 30.0,
+    prefer_cloud: bool = False,
     client: httpx.Client | None = None,
 ) -> TranscriptionResult:
-    """Transcribe recorded microphone audio via Groq Whisper turbo with silence filtering."""
+    """Transcribe recorded microphone audio via Fawri Cloud proxy (Beta) or direct Groq Whisper."""
     if not audio_bytes or len(audio_bytes) < 512:
         return TranscriptionResult(text="", model=model, dropped_reason="too_short")
 
-    api_key = get_provider_api_key("groq")
+    lang = (language or "auto").strip().lower()
+    safe_ct = (content_type or "audio/webm").split(";")[0].strip() or "audio/webm"
+    safe_name = filename.strip() or "speech.webm"
+    if "." not in safe_name:
+        ext = "wav" if "wav" in safe_ct else "ogg" if "ogg" in safe_ct else "mp4" if "mp4" in safe_ct else "webm"
+        safe_name = f"{safe_name}.{ext}"
+
+    api_key = "" if prefer_cloud else get_provider_api_key("groq")
+    if prefer_cloud or (not api_key and load_cloud_session().get("token")):
+        sess = load_cloud_session()
+        beta_token = str(sess.get("token") or "").strip()
+        if not beta_token:
+            raise VoiceError("فعّل نسختك التجريبية (Beta) بكود الدعوة أولاً لاستخدام الأوامر الصوتية.")
+        base_url = str(sess.get("base_url") or PROVIDER_PRESETS["fawri_cloud"]["base_url"]).rstrip("/")
+        owns_client = client is None
+        http = client or httpx.Client(timeout=timeout_sec)
+        try:
+            resp = http.post(
+                f"{base_url}/api/voice/transcribe",
+                params={"lang": lang},
+                headers={
+                    "Authorization": f"Bearer {beta_token}",
+                    "Content-Type": safe_ct,
+                    "X-Filename": safe_name,
+                },
+                content=audio_bytes,
+            )
+            if resp.status_code == 401:
+                raise VoiceError("انتهت جلسة النسخة التجريبية — أعد تفعيل كود الدعوة.")
+            if resp.status_code == 429:
+                data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+                if data.get("code") == "QUOTA_EXCEEDED":
+                    raise VoiceError("انتهت حصتك المجانية لليوم — سجّل في قائمة الانتظار لباقة Pro للمتابعة.")
+                raise VoiceError("الخدمة الصوتية مزدحمة مؤقتاً — حاول بعد لحظات.")
+            if resp.status_code >= 400:
+                raise VoiceError(f"تعذّر تحويل الصوت مؤقتاً (HTTP {resp.status_code}).")
+            data = resp.json()
+            return TranscriptionResult(
+                text=str(data.get("text") or ""),
+                language=str(data.get("language") or ""),
+                duration_sec=float(data.get("duration_sec") or 0.0),
+                model="fawri-voice",
+                dropped_reason=data.get("dropped_reason"),
+            )
+        except VoiceError:
+            raise
+        except httpx.TimeoutException as exc:
+            raise VoiceError(f"انتهت مهلة تحويل الصوت ({timeout_sec}s).") from exc
+        except httpx.HTTPError as exc:
+            raise VoiceError("تعذّر الاتصال بخدمة الصوت السحابية.") from exc
+        finally:
+            if owns_client:
+                http.close()
+
     if not api_key:
-        raise VoiceError("مفتاح GROQ_API_KEY غير موجود في ملف .env. أضفه لتفعيل الإدخال الصوتي.")
+        raise VoiceError("فعّل نسختك التجريبية (Beta) بكود الدعوة أو أضف GROQ_API_KEY لتفعيل الإدخال الصوتي.")
 
     form_data: dict[str, str] = {
         "model": model,
         "response_format": "verbose_json",
         "temperature": "0",
     }
-    lang = (language or "auto").strip().lower()
     if lang in {"ar", "en"}:
         form_data["language"] = lang
-
-    safe_ct = (content_type or "audio/webm").split(";")[0].strip() or "audio/webm"
-    safe_name = filename.strip() or "speech.webm"
-    if "." not in safe_name:
-        ext = "wav" if "wav" in safe_ct else "ogg" if "ogg" in safe_ct else "mp4" if "mp4" in safe_ct else "webm"
-        safe_name = f"{safe_name}.{ext}"
 
     owns_client = client is None
     http = client or httpx.Client(timeout=timeout_sec)

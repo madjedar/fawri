@@ -59,7 +59,6 @@ const el = {
   betaForm: document.getElementById("beta-form"),
   betaCode: document.getElementById("beta-code"),
   betaEmail: document.getElementById("beta-email"),
-  betaUrl: document.getElementById("beta-url"),
   betaActiveBox: document.getElementById("beta-active-box"),
   betaActiveInfo: document.getElementById("beta-active-info"),
   betaLogoutBtn: document.getElementById("beta-logout-btn"),
@@ -162,7 +161,6 @@ async function refreshStatusAndModels() {
         el.betaActiveInfo.textContent = `${beta.email} · ${beta.quota.daily_remaining}/${beta.quota.daily_limit} أمر · ${beta.quota.vision_remaining}/${beta.quota.vision_limit} شاشة`;
       }
     }
-    if (el.betaUrl && beta.base_url) el.betaUrl.value = beta.base_url;
     if (el.wlEmail && !el.wlEmail.value && beta.email) el.wlEmail.value = beta.email;
 
     const hasKey = !!cloudMap[activeProv];
@@ -356,92 +354,7 @@ function connectWS() {
         el.btnUndo.disabled = d.undo_count === 0;
       }
       refreshHistory();
-      function openBetaModal() {
-  if (el.betaModal) el.betaModal.hidden = false;
-}
-
-function openWaitlistModal(code = "QUOTA_EXCEEDED", customMsg = "") {
-  if (!el.waitlistModal) return;
-  if (el.wlTitle) {
-    el.wlTitle.textContent =
-      code === "VISION_QUOTA_EXCEEDED" ? "انتهت حصة لقطات الشاشة اليومية" : "انتهت حصتك المجانية لليوم";
-  }
-  if (el.wlSub && customMsg) el.wlSub.textContent = customMsg;
-  if (el.wlDone) el.wlDone.hidden = true;
-  if (el.wlForm) el.wlForm.hidden = false;
-  el.waitlistModal.hidden = false;
-}
-
-if (el.betaPill) el.betaPill.addEventListener("click", openBetaModal);
-if (el.betaClose) el.betaClose.addEventListener("click", () => (el.betaModal.hidden = true));
-if (el.betaModal) {
-  el.betaModal.addEventListener("click", (e) => {
-    if (e.target === el.betaModal) el.betaModal.hidden = true;
-  });
-}
-if (el.betaForm) {
-  el.betaForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      await apiJson("/api/cloud/activate", {
-        method: "POST",
-        body: JSON.stringify({
-          invite_code: el.betaCode.value.trim(),
-          email: el.betaEmail.value.trim(),
-          base_url: el.betaUrl.value.trim(),
-        }),
-      });
-      el.betaModal.hidden = true;
-      el.betaCode.value = "";
-      await refreshStatusAndModels();
-      toast("تم تفعيل النسخة التجريبية بنجاح!", "ok");
-    } catch (err) {
-      toast(err.message, "err");
-    }
-  });
-}
-if (el.betaLogoutBtn) {
-  el.betaLogoutBtn.addEventListener("click", async () => {
-    try {
-      await apiJson("/api/cloud/logout", { method: "POST" });
-      await refreshStatusAndModels();
-      toast("تم تسجيل الخروج من النسخة التجريبية.", "ok");
-    } catch (err) {
-      toast(err.message, "err");
-    }
-  });
-}
-if (el.wlClose) el.wlClose.addEventListener("click", () => (el.waitlistModal.hidden = true));
-if (el.waitlistModal) {
-  el.waitlistModal.addEventListener("click", (e) => {
-    if (e.target === el.waitlistModal) el.waitlistModal.hidden = true;
-  });
-}
-if (el.wlForm) {
-  el.wlForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      await apiJson("/api/cloud/waitlist", {
-        method: "POST",
-        body: JSON.stringify({
-          email: el.wlEmail.value.trim(),
-          note: (el.wlNote && el.wlNote.value.trim()) || "",
-        }),
-      });
-      el.wlForm.hidden = true;
-      if (el.wlDone) el.wlDone.hidden = false;
-      toast("تم تسجيلك في قائمة الانتظار!", "ok");
-    } catch (err) {
-      toast(err.message, "err");
-    }
-  });
-}
-
-if (new URLSearchParams(window.location.search).get("waitlist") === "1") {
-  openWaitlistModal("QUOTA_EXCEEDED");
-}
-
-refreshStatusAndModels();
+      refreshStatusAndModels();
       return;
     }
     if (!currentTurn) return;
@@ -525,92 +438,7 @@ function sendPrompt(text) {
 async function patchConfig(patch, okMsg) {
   try {
     await apiJson("/api/config", { method: "PATCH", body: JSON.stringify(patch) });
-    await function openBetaModal() {
-  if (el.betaModal) el.betaModal.hidden = false;
-}
-
-function openWaitlistModal(code = "QUOTA_EXCEEDED", customMsg = "") {
-  if (!el.waitlistModal) return;
-  if (el.wlTitle) {
-    el.wlTitle.textContent =
-      code === "VISION_QUOTA_EXCEEDED" ? "انتهت حصة لقطات الشاشة اليومية" : "انتهت حصتك المجانية لليوم";
-  }
-  if (el.wlSub && customMsg) el.wlSub.textContent = customMsg;
-  if (el.wlDone) el.wlDone.hidden = true;
-  if (el.wlForm) el.wlForm.hidden = false;
-  el.waitlistModal.hidden = false;
-}
-
-if (el.betaPill) el.betaPill.addEventListener("click", openBetaModal);
-if (el.betaClose) el.betaClose.addEventListener("click", () => (el.betaModal.hidden = true));
-if (el.betaModal) {
-  el.betaModal.addEventListener("click", (e) => {
-    if (e.target === el.betaModal) el.betaModal.hidden = true;
-  });
-}
-if (el.betaForm) {
-  el.betaForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      await apiJson("/api/cloud/activate", {
-        method: "POST",
-        body: JSON.stringify({
-          invite_code: el.betaCode.value.trim(),
-          email: el.betaEmail.value.trim(),
-          base_url: el.betaUrl.value.trim(),
-        }),
-      });
-      el.betaModal.hidden = true;
-      el.betaCode.value = "";
-      await refreshStatusAndModels();
-      toast("تم تفعيل النسخة التجريبية بنجاح!", "ok");
-    } catch (err) {
-      toast(err.message, "err");
-    }
-  });
-}
-if (el.betaLogoutBtn) {
-  el.betaLogoutBtn.addEventListener("click", async () => {
-    try {
-      await apiJson("/api/cloud/logout", { method: "POST" });
-      await refreshStatusAndModels();
-      toast("تم تسجيل الخروج من النسخة التجريبية.", "ok");
-    } catch (err) {
-      toast(err.message, "err");
-    }
-  });
-}
-if (el.wlClose) el.wlClose.addEventListener("click", () => (el.waitlistModal.hidden = true));
-if (el.waitlistModal) {
-  el.waitlistModal.addEventListener("click", (e) => {
-    if (e.target === el.waitlistModal) el.waitlistModal.hidden = true;
-  });
-}
-if (el.wlForm) {
-  el.wlForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      await apiJson("/api/cloud/waitlist", {
-        method: "POST",
-        body: JSON.stringify({
-          email: el.wlEmail.value.trim(),
-          note: (el.wlNote && el.wlNote.value.trim()) || "",
-        }),
-      });
-      el.wlForm.hidden = true;
-      if (el.wlDone) el.wlDone.hidden = false;
-      toast("تم تسجيلك في قائمة الانتظار!", "ok");
-    } catch (err) {
-      toast(err.message, "err");
-    }
-  });
-}
-
-if (new URLSearchParams(window.location.search).get("waitlist") === "1") {
-  openWaitlistModal("QUOTA_EXCEEDED");
-}
-
-refreshStatusAndModels();
+    await refreshStatusAndModels();
     if (okMsg) toast(okMsg, "ok");
   } catch (err) {
     toast(err.message, "err");
@@ -651,92 +479,7 @@ el.modelSelect.addEventListener("change", () => {
 el.btnReloadEnv.addEventListener("click", async () => {
   try {
     await apiJson("/api/env/reload", { method: "POST" });
-    await function openBetaModal() {
-  if (el.betaModal) el.betaModal.hidden = false;
-}
-
-function openWaitlistModal(code = "QUOTA_EXCEEDED", customMsg = "") {
-  if (!el.waitlistModal) return;
-  if (el.wlTitle) {
-    el.wlTitle.textContent =
-      code === "VISION_QUOTA_EXCEEDED" ? "انتهت حصة لقطات الشاشة اليومية" : "انتهت حصتك المجانية لليوم";
-  }
-  if (el.wlSub && customMsg) el.wlSub.textContent = customMsg;
-  if (el.wlDone) el.wlDone.hidden = true;
-  if (el.wlForm) el.wlForm.hidden = false;
-  el.waitlistModal.hidden = false;
-}
-
-if (el.betaPill) el.betaPill.addEventListener("click", openBetaModal);
-if (el.betaClose) el.betaClose.addEventListener("click", () => (el.betaModal.hidden = true));
-if (el.betaModal) {
-  el.betaModal.addEventListener("click", (e) => {
-    if (e.target === el.betaModal) el.betaModal.hidden = true;
-  });
-}
-if (el.betaForm) {
-  el.betaForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      await apiJson("/api/cloud/activate", {
-        method: "POST",
-        body: JSON.stringify({
-          invite_code: el.betaCode.value.trim(),
-          email: el.betaEmail.value.trim(),
-          base_url: el.betaUrl.value.trim(),
-        }),
-      });
-      el.betaModal.hidden = true;
-      el.betaCode.value = "";
-      await refreshStatusAndModels();
-      toast("تم تفعيل النسخة التجريبية بنجاح!", "ok");
-    } catch (err) {
-      toast(err.message, "err");
-    }
-  });
-}
-if (el.betaLogoutBtn) {
-  el.betaLogoutBtn.addEventListener("click", async () => {
-    try {
-      await apiJson("/api/cloud/logout", { method: "POST" });
-      await refreshStatusAndModels();
-      toast("تم تسجيل الخروج من النسخة التجريبية.", "ok");
-    } catch (err) {
-      toast(err.message, "err");
-    }
-  });
-}
-if (el.wlClose) el.wlClose.addEventListener("click", () => (el.waitlistModal.hidden = true));
-if (el.waitlistModal) {
-  el.waitlistModal.addEventListener("click", (e) => {
-    if (e.target === el.waitlistModal) el.waitlistModal.hidden = true;
-  });
-}
-if (el.wlForm) {
-  el.wlForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      await apiJson("/api/cloud/waitlist", {
-        method: "POST",
-        body: JSON.stringify({
-          email: el.wlEmail.value.trim(),
-          note: (el.wlNote && el.wlNote.value.trim()) || "",
-        }),
-      });
-      el.wlForm.hidden = true;
-      if (el.wlDone) el.wlDone.hidden = false;
-      toast("تم تسجيلك في قائمة الانتظار!", "ok");
-    } catch (err) {
-      toast(err.message, "err");
-    }
-  });
-}
-
-if (new URLSearchParams(window.location.search).get("waitlist") === "1") {
-  openWaitlistModal("QUOTA_EXCEEDED");
-}
-
-refreshStatusAndModels();
+    await refreshStatusAndModels();
     toast(".env reloaded.", "ok");
   } catch (err) {
     toast(err.message, "err");
@@ -1000,93 +743,6 @@ if (el.betaForm) {
         body: JSON.stringify({
           invite_code: el.betaCode.value.trim(),
           email: el.betaEmail.value.trim(),
-          base_url: el.betaUrl.value.trim(),
-        }),
-      });
-      el.betaModal.hidden = true;
-      el.betaCode.value = "";
-      await 
-      toast("تم تفعيل النسخة التجريبية بنجاح!", "ok");
-    } catch (err) {
-      toast(err.message, "err");
-    }
-  });
-}
-if (el.betaLogoutBtn) {
-  el.betaLogoutBtn.addEventListener("click", async () => {
-    try {
-      await apiJson("/api/cloud/logout", { method: "POST" });
-      await 
-      toast("تم تسجيل الخروج من النسخة التجريبية.", "ok");
-    } catch (err) {
-      toast(err.message, "err");
-    }
-  });
-}
-if (el.wlClose) el.wlClose.addEventListener("click", () => (el.waitlistModal.hidden = true));
-if (el.waitlistModal) {
-  el.waitlistModal.addEventListener("click", (e) => {
-    if (e.target === el.waitlistModal) el.waitlistModal.hidden = true;
-  });
-}
-if (el.wlForm) {
-  el.wlForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      await apiJson("/api/cloud/waitlist", {
-        method: "POST",
-        body: JSON.stringify({
-          email: el.wlEmail.value.trim(),
-          note: (el.wlNote && el.wlNote.value.trim()) || "",
-        }),
-      });
-      el.wlForm.hidden = true;
-      if (el.wlDone) el.wlDone.hidden = false;
-      toast("تم تسجيلك في قائمة الانتظار!", "ok");
-    } catch (err) {
-      toast(err.message, "err");
-    }
-  });
-}
-
-if (new URLSearchParams(window.location.search).get("waitlist") === "1") {
-  openWaitlistModal("QUOTA_EXCEEDED");
-}
-
-
-function openBetaModal() {
-  if (el.betaModal) el.betaModal.hidden = false;
-}
-
-function openWaitlistModal(code = "QUOTA_EXCEEDED", customMsg = "") {
-  if (!el.waitlistModal) return;
-  if (el.wlTitle) {
-    el.wlTitle.textContent =
-      code === "VISION_QUOTA_EXCEEDED" ? "انتهت حصة لقطات الشاشة اليومية" : "انتهت حصتك المجانية لليوم";
-  }
-  if (el.wlSub && customMsg) el.wlSub.textContent = customMsg;
-  if (el.wlDone) el.wlDone.hidden = true;
-  if (el.wlForm) el.wlForm.hidden = false;
-  el.waitlistModal.hidden = false;
-}
-
-if (el.betaPill) el.betaPill.addEventListener("click", openBetaModal);
-if (el.betaClose) el.betaClose.addEventListener("click", () => (el.betaModal.hidden = true));
-if (el.betaModal) {
-  el.betaModal.addEventListener("click", (e) => {
-    if (e.target === el.betaModal) el.betaModal.hidden = true;
-  });
-}
-if (el.betaForm) {
-  el.betaForm.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    try {
-      await apiJson("/api/cloud/activate", {
-        method: "POST",
-        body: JSON.stringify({
-          invite_code: el.betaCode.value.trim(),
-          email: el.betaEmail.value.trim(),
-          base_url: el.betaUrl.value.trim(),
         }),
       });
       el.betaModal.hidden = true;

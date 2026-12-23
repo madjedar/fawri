@@ -107,3 +107,24 @@ def test_waitlist_modal_has_no_byok() -> None:
     assert "byok" not in modal_html
     assert ".env" not in modal_html
     assert "api_key" not in modal_html
+    # Beta activation modal must NOT expose the Railway URL input to end users
+    b_start = html.index('id="beta-modal"')
+    b_end = html.index("</div>\n  </div>", b_start)
+    beta_html = html[b_start:b_end].lower()
+    assert "beta-url" not in beta_html
+    assert "railway.app" not in beta_html
+
+
+def test_voice_routes_through_fawri_cloud_without_groq_key(tmp_path: Path) -> None:
+    from local_agent.voice import transcribe_audio
+
+    sess_file = tmp_path / "cloud_session.json"
+    with patch("local_agent.cloud_client.cloud_session_path", return_value=sess_file):
+        save_cloud_session({"token": "fwr_voice_tok", "email": "u@example.com", "base_url": "https://beta.example"})
+        fake_resp = _make_response(200, {"ok": True, "text": "افتح الحاسبة", "language": "ar", "duration_sec": 1.4})
+        with patch("httpx.Client.post", return_value=fake_resp) as mock_post:
+            res = transcribe_audio(b"a" * 1024, language="ar", prefer_cloud=True)
+            assert res.text == "افتح الحاسبة"
+            assert res.model == "fawri-voice"
+            assert mock_post.call_args[0][0] == "https://beta.example/api/voice/transcribe"
+
