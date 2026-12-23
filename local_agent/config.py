@@ -38,7 +38,7 @@ class AppConfig(BaseModel):
     """Validated LocalAgent configuration."""
 
     provider: CloudProvider = Field(default="gemini")
-    cloud_proxy_url: str = Field(default="http://127.0.0.1:8900")
+    cloud_proxy_url: str = Field(default="https://web-production-3257b4bf.up.railway.app")
     cloud_model: str | None = Field(default=None)
     cloud_base_url: str | None = Field(default=None)
     cloud_timeout_sec: int = Field(default=60, ge=10, le=300)

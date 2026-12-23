@@ -51,7 +51,7 @@ class ChatResponse:
 PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
     "fawri_cloud": {
         "label": "Fawri Beta",
-        "base_url": "http://127.0.0.1:8900",
+        "base_url": "https://web-production-3257b4bf.up.railway.app",
         "default_model": "fawri-beta",
         "env_key": "",
         "models": ["fawri-beta"],
