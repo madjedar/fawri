@@ -1,28 +1,28 @@
-# LocalAgent
+# Fawri (فَوري) — Desktop Assistant for Windows
 
-مساعد ذكاء اصطناعي لنظام Windows يدعم **العربية والإنجليزية**: يستخدم عقلاً سحابياً سريعاً (`Gemini` افتراضياً عبر `.env`، أو `Groq` / `OpenAI` / `OpenRouter` / `Custom`) وينفذ جميع الأدوات الـ **37** مباشرةً على جهازك — بما فيها **التحكم الكامل بالشاشة (Computer Use)** داخل CapCut أو أي برنامج آخر — مع شبكة أمان صامتة (سلة مهملات + نسخ احتياطية + تراجع `Undo` + زر `Stop` فوري).
+Bilingual (**Arabic & English**) Windows desktop assistant with an always-on floating quick bar (`Alt+Space`), frosted pearl-silver glass UI, live voice mode, document automation (PDF / Word / Excel RTL), system diagnostics, and **39 native Windows tools** with built-in safety (Recycle Bin deletes, automatic file backups, and one-click `Undo`).
 
-## 1. إعداد مفتاح API (مرة واحدة)
-أضف مفتاحك داخل ملف `.env` في جذر المشروع (محمي بـ `.gitignore` ولا يغادر جهازك أبداً):
-```env
-GEMINI_API_KEY=your_key_here
-```
+## Download
+Grab the latest standalone Windows installer (`Fawri-Setup-v*.exe` — no Python required) from **[GitHub Releases](https://github.com/madjedar/fawri/releases/latest)**.
 
-## 2. التشغيل الدائم (مثل مرافِق سطح المكتب)
-- انقر مرتين على اختصار **`LocalAgent`** على سطح المكتب (يعمل صامتاً بجانب الساعة ويبدأ تلقائياً مع Windows).
-- اضغط **`Alt + Space`** من أي شاشة لفتح الشريط السريع فوراً (`Esc` لإغلاقه).
-
-أو عبر الأوامر من داخل مجلد المشروع:
+## Quick Start (Source / Developers)
 ```powershell
-.\launch-ui.ps1        # واجهة سطح المكتب + Alt+Space
-.\run.ps1 status       # حالة الاتصال ومفاتيح .env
-.\run.ps1 providers    # قائمة المزوّدات السحابية
-.\run.ps1 chat         # محادثة عبر الطرفية
-.\run.ps1 undo         # التراجع عن آخر تعديل ملفات
-.\run.ps1 shortcuts    # إعادة إنشاء اختصار سطح المكتب والتشغيل التلقائي
+python -m pip install -r requirements.txt
+python fawri_launcher.py
 ```
 
-## 3. شبكة الأمان الصامتة
-- أي حذف يذهب إلى **سلة مهملات Windows**.
-- أي تعديل/كتابة فوق ملف يحفظ نسخة احتياطية تلقائياً داخل `~/.local-agent/backups/`.
-- كل عملية نقل/إعادة تسمية/نسخ/إنشاء/تنظيم تُسجَّل ويمكن التراجع عنها بأمر `undo` أو زر **`Undo`** في الواجهة.
+Build the standalone Windows installer locally:
+```powershell
+.\packaging\build_installer.ps1 -Version "0.2.2"
+```
+
+## Safety Net
+- File deletions go to the Windows Recycle Bin.
+- File overwrites create backups inside `~/.local-agent/backups/`.
+- Move/rename/copy/create/organize actions are recorded for one-click `Undo`.
+- No `.env` files, API keys, or credentials are bundled in release installers.
+
+## License & Code Signing
+- Licensed under the **[MIT License](./LICENSE)**.
+- Release signing and privacy policy: **[CODE_SIGNING_POLICY.md](./CODE_SIGNING_POLICY.md)**.
+- Automated Windows build workflow: `.github/workflows/windows-build.yml`.

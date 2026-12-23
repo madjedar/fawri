@@ -1,0 +1,83 @@
+name: Build Windows Installer
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install NSIS
+        shell: pwsh
+        run: choco install nsis --yes --no-progress
+
+      - name: Install dependencies
+        shell: pwsh
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt pyinstaller
+
+      - name: Resolve version
+        id: ver
+        shell: pwsh
+        run: |
+          if ("${{ github.ref }}" -match "^refs/tags/v(.+)$") {
+            $v = $Matches[1]
+          } else {
+            $v = (python -c "import local_agent; print(local_agent.__version__)").Trim()
+          }
+          "version=$v" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          Write-Host "Building Fawri v$v"
+
+      - name: Build Fawri.exe via PyInstaller
+        shell: pwsh
+        run: |
+          python -m PyInstaller `
+            --noconfirm --clean --onedir --noconsole `
+            --name "Fawri" `
+            --icon "local_agent\static\fawri.ico" `
+            --add-data "local_agent\static;local_agent\static" `
+            --collect-data certifi `
+            --collect-data arabic_reshaper `
+            --collect-data bidi `
+            --collect-submodules uvicorn `
+            --hidden-import pystray._win32 `
+            --hidden-import websockets.legacy `
+            --hidden-import websockets.legacy.server `
+            --hidden-import local_agent.tray `
+            --hidden-import local_agent.server `
+            --hidden-import local_agent.cli `
+            --hidden-import local_agent.voice `
+            --hidden-import local_agent.hotkey `
+            --hidden-import local_agent.tools.pc_diagnostics `
+            --exclude-module tkinter `
+            --exclude-module pytest `
+            --exclude-module _pytest `
+            fawri_launcher.py
+
+      - name: Build NSIS Installer
+        shell: pwsh
+        run: |
+          $makensis = "C:\Program Files (x86)\NSIS\makensis.exe"
+          & $makensis "/DAPP_VERSION=${{ steps.ver.outputs.version }}" packaging\installer.nsi
+
+      - name: Upload Unsigned Installer Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: fawri-windows-installer
+          path: dist/Fawri-Setup-v${{ steps.ver.outputs.version }}.exe
+          if-no-files-found: error
