@@ -18,10 +18,16 @@ from pydantic import BaseModel, Field
 from local_agent import __version__
 from local_agent.agent import AgentEvent, LocalAgent
 from local_agent.cloud_client import (
+    LLMError,
     PROVIDER_PRESETS,
+    activate_fawri_cloud,
+    clear_cloud_session,
     configured_providers,
     project_env_path,
+    public_cloud_session,
+    refresh_fawri_cloud_quota,
     reload_local_env,
+    submit_fawri_waitlist,
 )
 from local_agent.config import AppConfig, CloudProvider, load_config, save_config
 from local_agent.safety import UndoStore
@@ -54,6 +60,7 @@ class UndoRequest(BaseModel):
 
 class ConfigPatch(BaseModel):
     provider: CloudProvider | None = None
+    cloud_proxy_url: str | None = None
     cloud_model: str | None = None
     cloud_base_url: str | None = None
     fast_path_enabled: bool | None = None
@@ -81,6 +88,17 @@ class ScheduleCreateRequest(BaseModel):
     interval_minutes: int | None = Field(default=None, ge=1, le=10080)
     time_of_day: str = "09:00"
     weekday: Literal["mon", "tue", "wed", "thu", "fri", "sat", "sun"] | None = "sun"
+
+
+class CloudActivateRequest(BaseModel):
+    invite_code: str = Field(min_length=4, max_length=32)
+    email: str = Field(min_length=5, max_length=180)
+    base_url: str | None = Field(default=None, max_length=300)
+
+
+class CloudWaitlistRequest(BaseModel):
+    email: str = Field(min_length=5, max_length=180)
+    note: str = Field(default="", max_length=300)
 
 
 class IndexFolderRequest(BaseModel):
@@ -164,6 +182,7 @@ def create_app(config: AppConfig | None = None, *, active_hotkey: str = "Alt+Spa
             "provider": cfg.provider,
             "api_ready": bool(cloud_map.get(cfg.provider)),
             "cloud_providers": cloud_map,
+            "cloud_beta": public_cloud_session(),
             "env_path": str(project_env_path()),
             "active_model": cfg.active_model(),
             "ram": ram,
@@ -204,6 +223,43 @@ def create_app(config: AppConfig | None = None, *, active_hotkey: str = "Alt+Spa
             "env_path": str(project_env_path()),
         }
 
+    @app.get("/api/cloud/session")
+    async def api_cloud_session() -> dict[str, Any]:
+        return await asyncio.to_thread(refresh_fawri_cloud_quota, state.config.cloud_proxy_url)
+
+    @app.post("/api/cloud/activate")
+    async def api_cloud_activate(req: CloudActivateRequest) -> dict[str, Any]:
+        target_url = (req.base_url or state.config.cloud_proxy_url or PROVIDER_PRESETS["fawri_cloud"]["base_url"]).strip().rstrip("/")
+        try:
+            sess = await asyncio.to_thread(activate_fawri_cloud, req.invite_code, req.email, target_url)
+        except LLMError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        merged = state.config.model_dump()
+        merged["provider"] = "fawri_cloud"
+        merged["cloud_proxy_url"] = target_url
+        merged["cloud_model"] = "fawri-beta"
+        state.refresh_agent_config(AppConfig.model_validate(merged))
+        return {"ok": True, **sess}
+
+    @app.post("/api/cloud/logout")
+    async def api_cloud_logout() -> dict[str, Any]:
+        clear_cloud_session()
+        return {"ok": True, **public_cloud_session()}
+
+    @app.post("/api/cloud/waitlist")
+    async def api_cloud_waitlist(req: CloudWaitlistRequest) -> dict[str, Any]:
+        try:
+            res = await asyncio.to_thread(
+                submit_fawri_waitlist,
+                req.email,
+                note=req.note,
+                source="desktop_quota",
+                base_url=state.config.cloud_proxy_url,
+            )
+        except LLMError as exc:
+            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        return res
+
     @app.get("/api/history")
     async def api_history(limit: int = 40) -> dict[str, Any]:
         safe_limit = max(1, min(limit, 200))
@@ -236,6 +292,8 @@ def create_app(config: AppConfig | None = None, *, active_hotkey: str = "Alt+Spa
         merged = state.config.model_dump()
         if patch.provider is not None:
             merged["provider"] = patch.provider
+        if patch.cloud_proxy_url is not None and patch.cloud_proxy_url.strip():
+            merged["cloud_proxy_url"] = patch.cloud_proxy_url.strip().rstrip("/")
         if patch.cloud_model is not None:
             merged["cloud_model"] = patch.cloud_model.strip() or None
         if patch.cloud_base_url is not None:

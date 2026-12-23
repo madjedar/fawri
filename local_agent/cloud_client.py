@@ -17,6 +17,15 @@ class LLMError(RuntimeError):
     """Raised when a cloud LLM API call fails or configuration is missing."""
 
 
+class QuotaExceededError(LLMError):
+    """Raised when a Fawri Cloud beta user hits their daily command or vision limit."""
+
+    def __init__(self, message: str, *, code: str = "QUOTA_EXCEEDED", quota: dict[str, Any] | None = None) -> None:
+        super().__init__(message)
+        self.code = code
+        self.quota = quota or {}
+
+
 @dataclass
 class ParsedToolCall:
     """Normalized tool call returned by a cloud provider or text fallback."""
@@ -40,6 +49,13 @@ class ChatResponse:
 
 
 PROVIDER_PRESETS: dict[str, dict[str, Any]] = {
+    "fawri_cloud": {
+        "label": "Fawri Beta",
+        "base_url": "http://127.0.0.1:8900",
+        "default_model": "fawri-beta",
+        "env_key": "",
+        "models": ["fawri-beta"],
+    },
     "gemini": {
         "label": "Gemini",
         "base_url": "https://generativelanguage.googleapis.com/v1beta/openai",
@@ -208,7 +224,9 @@ def reload_local_env(extra_dirs: list[Path] | None = None) -> None:
 
 
 def get_provider_api_key(provider: str) -> str:
-    """Return API key for provider from environment / .env (empty if missing)."""
+    """Return API key for provider from environment / .env (or session token for fawri_cloud)."""
+    if provider == "fawri_cloud":
+        return str(load_cloud_session().get("token") or "").strip()
     load_local_env()
     preset = PROVIDER_PRESETS.get(provider)
     if not preset:
@@ -217,6 +235,114 @@ def get_provider_api_key(provider: str) -> str:
     if not key and provider == "gemini":
         key = os.environ.get("GOOGLE_API_KEY", "").strip()
     return key
+
+
+def cloud_session_path() -> Path:
+    """Private local file storing the Fawri Cloud beta session (never committed or returned raw)."""
+    return Path.home() / ".local-agent" / "cloud_session.json"
+
+
+def load_cloud_session() -> dict[str, Any]:
+    path = cloud_session_path()
+    if not path.exists():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_cloud_session(data: dict[str, Any]) -> Path:
+    path = cloud_session_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    return path
+
+
+def clear_cloud_session() -> None:
+    path = cloud_session_path()
+    if path.exists():
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def public_cloud_session() -> dict[str, Any]:
+    """Return safe session metadata (NEVER includes the raw bearer token)."""
+    sess = load_cloud_session()
+    active = bool(sess.get("token"))
+    return {
+        "active": active,
+        "email": str(sess.get("email") or ""),
+        "base_url": str(sess.get("base_url") or PROVIDER_PRESETS["fawri_cloud"]["base_url"]),
+        "quota": sess.get("quota") if isinstance(sess.get("quota"), dict) else None,
+    }
+
+
+def activate_fawri_cloud(invite_code: str, email: str, base_url: str | None = None) -> dict[str, Any]:
+    url = (base_url or PROVIDER_PRESETS["fawri_cloud"]["base_url"]).rstrip("/")
+    try:
+        resp = httpx.post(
+            f"{url}/api/auth/activate",
+            json={"invite_code": invite_code.strip(), "email": email.strip()},
+            timeout=15.0,
+        )
+    except httpx.HTTPError as exc:
+        raise LLMError(f"تعذّر الاتصال بخادم التجربة ({url}).") from exc
+    data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+    if resp.status_code >= 400:
+        raise LLMError(str(data.get("detail") or f"فشل التفعيل (HTTP {resp.status_code})."))
+    token = str(data.get("token") or "").strip()
+    if not token:
+        raise LLMError("لم يُرجع الخادم رمز جلسة صالح.")
+    save_cloud_session(
+        {
+            "token": token,
+            "email": str(data.get("email") or email.strip().lower()),
+            "base_url": url,
+            "quota": data.get("quota") or {},
+        }
+    )
+    return public_cloud_session()
+
+
+def refresh_fawri_cloud_quota(base_url: str | None = None) -> dict[str, Any]:
+    sess = load_cloud_session()
+    token = str(sess.get("token") or "").strip()
+    if not token:
+        return public_cloud_session()
+    url = (base_url or sess.get("base_url") or PROVIDER_PRESETS["fawri_cloud"]["base_url"]).rstrip("/")
+    try:
+        resp = httpx.get(f"{url}/api/me/quota", headers={"Authorization": f"Bearer {token}"}, timeout=8.0)
+        if resp.status_code == 200:
+            q = resp.json()
+            sess["quota"] = q
+            sess["email"] = q.get("email") or sess.get("email") or ""
+            save_cloud_session(sess)
+        elif resp.status_code == 401:
+            clear_cloud_session()
+    except httpx.HTTPError:
+        pass
+    return public_cloud_session()
+
+
+def submit_fawri_waitlist(email: str, *, note: str = "", source: str = "app", base_url: str | None = None) -> dict[str, Any]:
+    sess = load_cloud_session()
+    url = (base_url or sess.get("base_url") or PROVIDER_PRESETS["fawri_cloud"]["base_url"]).rstrip("/")
+    try:
+        resp = httpx.post(
+            f"{url}/api/waitlist",
+            json={"email": email.strip(), "source": source, "note": note.strip()},
+            timeout=12.0,
+        )
+    except httpx.HTTPError as exc:
+        raise LLMError("تعذّر إرسال البريد حالياً. تأكد من تشغيل خادم Fawri Cloud.") from exc
+    data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+    if resp.status_code >= 400:
+        raise LLMError(str(data.get("detail") or f"HTTP {resp.status_code}"))
+    return data
 
 
 def configured_providers() -> dict[str, bool]:
@@ -386,11 +512,38 @@ class CloudChatClient:
         return headers
 
     def _endpoint(self) -> str:
+        if self.provider == "fawri_cloud":
+            return self.base_url if self.base_url.endswith("/api/chat") else f"{self.base_url}/api/chat"
         if self.base_url.endswith("/chat/completions"):
             return self.base_url
         return f"{self.base_url}/chat/completions"
 
     def _raise_http_error(self, status_code: int, body_text: str) -> None:
+        if self.provider == "fawri_cloud":
+            parsed: dict[str, Any] = {}
+            try:
+                parsed = json.loads(body_text)
+            except ValueError:
+                pass
+            code = str(parsed.get("code") or "")
+            detail = str(parsed.get("detail") or "").strip()
+            if status_code == 429 and code in {"QUOTA_EXCEEDED", "VISION_QUOTA_EXCEEDED"}:
+                q = parsed.get("quota") if isinstance(parsed.get("quota"), dict) else {}
+                if q:
+                    sess = load_cloud_session()
+                    if sess:
+                        sess["quota"] = q
+                        save_cloud_session(sess)
+                msg = (
+                    "انتهت حصتك المجانية لليوم (20/20). سجّل في قائمة الانتظار لباقة Pro للمتابعة."
+                    if code == "QUOTA_EXCEEDED"
+                    else "انتهت حصة لقطات الشاشة اليومية (2/2). سجّل في قائمة الانتظار لباقة Pro للمزيد."
+                )
+                raise QuotaExceededError(msg, code=code, quota=q)
+            if status_code == 401:
+                clear_cloud_session()
+                raise LLMError("انتهت أو أُلغيت جلسة النسخة التجريبية. أعد إدخال كود الدعوة والإيميل.")
+            raise LLMError(detail or f"خدمة التجربة غير متاحة مؤقتاً (HTTP {status_code}).")
         if status_code in {401, 403}:
             env_key = PROVIDER_PRESETS.get(self.provider, {}).get("env_key", "API_KEY")
             raise LLMError(
@@ -413,7 +566,7 @@ class CloudChatClient:
         on_token: Callable[[str], None] | None = None,
         **_ignored: Any,
     ) -> ChatResponse:
-        stream = on_token is not None
+        stream = on_token is not None and self.provider != "fawri_cloud"
         body: dict[str, Any] = {
             "model": model,
             "messages": _to_openai_messages(
@@ -436,6 +589,45 @@ class CloudChatClient:
 
         endpoint = self._endpoint()
         headers = self._headers()
+
+        if self.provider == "fawri_cloud":
+            proxy_body: dict[str, Any] = {
+                "messages": body["messages"],
+                "temperature": temperature,
+                "max_tokens": min(2048, max(64, num_predict)),
+            }
+            if tools:
+                proxy_body["tools"] = tools
+            try:
+                resp = self._http.post(endpoint, headers=headers, json=proxy_body)
+                if resp.status_code >= 400:
+                    self._raise_http_error(resp.status_code, resp.text)
+                data = resp.json()
+            except LLMError:
+                raise
+            except httpx.TimeoutException as exc:
+                raise LLMError(f"انتهت مهلة الاتصال بخادم التجربة ({self.timeout_sec}s).") from exc
+            except httpx.HTTPError as exc:
+                raise LLMError("تعذّر الاتصال بخادم التجربة السحابية.") from exc
+
+            if isinstance(data.get("quota"), dict):
+                sess = load_cloud_session()
+                if sess:
+                    sess["quota"] = data["quota"]
+                    save_cloud_session(sess)
+            raw_content = str(data.get("content") or "")
+            content = strip_thinking_blocks(raw_content)
+            tool_calls = _parse_openai_tool_calls(data.get("tool_calls") or [])
+            if not tool_calls and known_tools:
+                content, tool_calls = extract_fallback_tool_calls(content, known_tools)
+            if not tool_calls and content and on_token is not None:
+                on_token(content)
+            return ChatResponse(
+                content=content,
+                tool_calls=tool_calls,
+                raw_message=data.get("raw_message") or {"role": "assistant", "content": raw_content},
+                model="fawri-beta",
+            )
 
         if not stream:
             try:

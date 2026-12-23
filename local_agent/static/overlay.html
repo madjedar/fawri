@@ -227,7 +227,10 @@
       ws.onmessage = (ev) => {
         const msg = JSON.parse(ev.data);
         const d = msg.data || {};
-        if (msg.type === "error") {
+        if (msg.type === "quota_exceeded") {
+          setState("err", d.message || "Daily quota reached — join Pro waitlist");
+          fetch("/api/window/open-full", { method: "POST" }).catch(() => {});
+        } else if (msg.type === "error") {
           setState("err", d.message || "Error");
         } else if (msg.type === "assistant_message" && d.text) {
           barRow.title = String(d.text).slice(0, 300);

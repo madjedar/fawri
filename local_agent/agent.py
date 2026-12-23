@@ -17,8 +17,10 @@ from local_agent.cloud_client import (
     PROVIDER_PRESETS,
     CloudChatClient,
     LLMError,
+    QuotaExceededError,
     configured_providers,
     get_provider_api_key,
+    load_cloud_session,
 )
 from local_agent.config import AppConfig
 from local_agent.fast_path import format_fast_result, match_fast_path
@@ -177,6 +179,23 @@ class LocalAgent:
         if self._injected_client is not None:
             return self._injected_client, provider_override or self.config.provider
         provider = provider_override or self.config.provider
+        if provider == "fawri_cloud":
+            sess = load_cloud_session()
+            token = str(sess.get("token") or "").strip()
+            base_url = str(sess.get("base_url") or self.config.cloud_proxy_url or PROVIDER_PRESETS["fawri_cloud"]["base_url"]).rstrip("/")
+            if not token:
+                raise LLMError("فعّل نسختك التجريبية أولاً بإدخال كود الدعوة والإيميل.")
+            cache_key = (provider, token, base_url)
+            if self._cached_cloud is not None and self._cached_cloud[:3] == cache_key:
+                return self._cached_cloud[3], provider
+            cloud = CloudChatClient(
+                provider=provider,
+                api_key=token,
+                base_url=base_url,
+                timeout_sec=float(self.config.cloud_timeout_sec),
+            )
+            self._cached_cloud = (*cache_key, cloud)
+            return cloud, provider
         api_key = get_provider_api_key(provider)
         if not api_key:
             env_name = PROVIDER_PRESETS.get(provider, {}).get("env_key", "API_KEY")
@@ -388,9 +407,11 @@ class LocalAgent:
         if (using_cu or multi_step) and max_steps_override is None and max_steps < 20:
             max_steps = 20
 
-        # Resolve `auto` across all configured providers (Groq 120B/20B for text, Gemini 3 Flash for Vision!).
+        # Resolve `auto` across configured providers (never leave fawri_cloud beta mode!).
         selected_provider = self.config.provider
-        if model.lower() == "auto":
+        if selected_provider == "fawri_cloud":
+            model = "fawri-beta"
+        elif model.lower() == "auto":
             if self._injected_client is not None:
                 model = select_best_model_for_prompt(
                     user_prompt, selected_provider, multi_step=multi_step, computer_use=using_cu
@@ -511,9 +532,29 @@ class LocalAgent:
                     known_tools=known_tools,
                     on_token=_on_token if self.config.stream_output else None,
                 )
+            except QuotaExceededError as exc:
+                if streamed_any:
+                    emit(AgentEvent(type="stream_end", data={"model": model}))
+                elapsed = round(time.perf_counter() - started, 2)
+                msg = str(exc)
+                emit(AgentEvent(type="quota_exceeded", data={"code": exc.code, "message": msg, "quota": exc.quota}))
+                emit(AgentEvent(type="error", data={"message": msg, "code": exc.code}))
+                return AgentRunResult(
+                    final_text="",
+                    model=model,
+                    steps=steps,
+                    tool_calls_count=tool_calls_count,
+                    elapsed_sec=elapsed,
+                    engine=active_provider,
+                    routed_tools=routed_count,
+                    total_tools=total_tools,
+                    error=msg,
+                )
             except LLMError as exc:
                 err_str = str(exc)
-                transient = any(tok in err_str for tok in ("HTTP 503", "HTTP 429", "UNAVAILABLE", "انتهت مهلة"))
+                transient = active_provider != "fawri_cloud" and any(
+                    tok in err_str for tok in ("HTTP 503", "HTTP 429", "UNAVAILABLE", "انتهت مهلة")
+                )
                 fb_provider: str | None = None
                 fb_model: str | None = None
                 if transient:

@@ -18,6 +18,7 @@
       </div>
 
       <div class="topbar-controls">
+        <button id="beta-pill" class="btn" type="button" title="Fawri Cloud Beta quota & invite">Beta</button>
         <select id="model-select" class="control-select" title="Active model"></select>
         <button id="btn-undo" class="btn" type="button" title="Undo last file change">Undo (0)</button>
         <button id="btn-clear" class="btn" type="button" title="New conversation">New</button>
@@ -115,6 +116,7 @@
           <div class="setting-row">
             <label class="setting-label" for="provider-select">Cloud provider</label>
             <select id="provider-select" class="control-select">
+              <option value="fawri_cloud">Fawri Beta</option>
               <option value="gemini">Gemini</option>
               <option value="groq">Groq</option>
               <option value="openai">OpenAI</option>
@@ -208,9 +210,58 @@
     </main>
   </div>
 
+  <!-- Fawri Cloud Beta Activation Modal (Invite Code + Email) -->
+  <div id="beta-modal" class="la-modal-backdrop" hidden>
+    <div class="la-modal" role="dialog" aria-modal="true" aria-labelledby="beta-title" dir="rtl">
+      <div class="la-modal-head">
+        <h2 id="beta-title">تفعيل النسخة التجريبية (Beta)</h2>
+        <button id="beta-close" class="btn" type="button" style="height:28px;padding:0 10px;">×</button>
+      </div>
+      <p class="la-modal-sub">أدخل كود الدعوة وبريدك الإلكتروني للعمل فوراً بدون ملف <code>.env</code> — 20 أمراً و2 لقطة شاشة يومياً.</p>
+      <div id="beta-active-box" class="la-active-box" hidden>
+        <div id="beta-active-info"></div>
+        <button id="beta-logout-btn" class="btn" type="button" style="color:var(--danger);height:30px;">تسجيل الخروج</button>
+      </div>
+      <form id="beta-form" class="la-form">
+        <label>كود الدعوة
+          <input id="beta-code" class="setting-input" type="text" placeholder="FAWRI-XXXX-XXXX" required dir="ltr" />
+        </label>
+        <label>البريد الإلكتروني
+          <input id="beta-email" class="setting-input" type="email" placeholder="you@example.com" required dir="ltr" />
+        </label>
+        <label>خادم التجربة (اختياري)
+          <input id="beta-url" class="setting-input" type="url" value="http://127.0.0.1:8900" dir="ltr" />
+        </label>
+        <p class="la-note">ملاحظة خصوصية: يُنصح بتجنّب إرسال ملفات خاصة أو حساسة أثناء النسخة التجريبية المجانية.</p>
+        <button class="btn primary" type="submit">تفعيل وبدء الاستخدام</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- Waitlist-ONLY Modal (shown when daily free quota finishes — NO BYOK) -->
+  <div id="waitlist-modal" class="la-modal-backdrop" hidden>
+    <div class="la-modal" role="dialog" aria-modal="true" aria-labelledby="wl-title" dir="rtl">
+      <div class="la-modal-head">
+        <h2 id="wl-title">انتهت حصتك المجانية لليوم</h2>
+        <button id="wl-close" class="btn" type="button" style="height:28px;padding:0 10px;">×</button>
+      </div>
+      <p id="wl-sub" class="la-modal-sub">لقد استهلكت حصتك اليومية في النسخة التجريبية. سجّل بريدك الإلكتروني في قائمة الانتظار لباقة Pro الكاملة، أو عُد غداً بعد تجدّد الحصة.</p>
+      <form id="wl-form" class="la-form">
+        <label>البريد الإلكتروني
+          <input id="wl-email" class="setting-input" type="email" placeholder="you@example.com" required dir="ltr" />
+        </label>
+        <label>ملاحظة (اختياري)
+          <input id="wl-note" class="setting-input" type="text" placeholder="ما أكثر ميزة أعجبتك في Fawri؟" />
+        </label>
+        <button class="btn primary" type="submit">احجز مقعدي في قائمة الانتظار (Pro)</button>
+      </form>
+      <div id="wl-done" class="la-done" hidden>✓ تم تسجيلك في قائمة الانتظار بنجاح! سنتواصل معك عند فتح باقة Pro.</div>
+    </div>
+  </div>
+
   <div id="toasts" class="toast-container"></div>
-  <script src="/static/motion.js?v=6"></script>
-  <script src="/static/voice.js?v=6"></script>
-  <script src="/static/app.js?v=7"></script>
+  <script src="/static/motion.js?v=8"></script>
+  <script src="/static/voice.js?v=8"></script>
+  <script src="/static/app.js?v=8"></script>
 </body>
 </html>

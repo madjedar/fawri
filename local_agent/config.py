@@ -9,7 +9,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
-CloudProvider = Literal["gemini", "groq", "openai", "openrouter", "custom"]
+CloudProvider = Literal["fawri_cloud", "gemini", "groq", "openai", "openrouter", "custom"]
 
 BOOL_KEYS = {
     "fast_path_enabled",
@@ -38,6 +38,7 @@ class AppConfig(BaseModel):
     """Validated LocalAgent configuration."""
 
     provider: CloudProvider = Field(default="gemini")
+    cloud_proxy_url: str = Field(default="http://127.0.0.1:8900")
     cloud_model: str | None = Field(default=None)
     cloud_base_url: str | None = Field(default=None)
     cloud_timeout_sec: int = Field(default=60, ge=10, le=300)
