@@ -34,6 +34,12 @@ from local_agent.safety import UndoStore
 from local_agent.scheduler import ScheduledTask, ScheduleStore, TaskScheduler
 from local_agent.tools.search_index import LocalSearchIndex
 from local_agent.tools.system import get_ram_info_gb
+from local_agent.updater import (
+    check_for_updates,
+    dismiss_update,
+    get_cached_update_status,
+    open_download_url,
+)
 from local_agent.voice import VoiceError, synthesize_edge_tts, transcribe_audio
 
 def _static_dir() -> Path:
@@ -74,6 +80,7 @@ class ConfigPatch(BaseModel):
     voice_tts_engine: Literal["edge", "browser"] | None = None
     voice_language: Literal["auto", "ar", "en"] | None = None
     voice_silence_ms: int | None = Field(default=None, ge=500, le=4000)
+    auto_update_check: bool | None = None
 
 
 class SpeakRequest(BaseModel):
@@ -106,6 +113,10 @@ class IndexFolderRequest(BaseModel):
     max_files: int = Field(default=300, ge=10, le=5000)
 
 
+class UpdateDismissRequest(BaseModel):
+    version: str = Field(min_length=1, max_length=40)
+
+
 class AppState:
     """Shared offline runtime state protected by a run lock."""
 
@@ -135,14 +146,27 @@ class AppState:
         save_config(cfg)
 
 
-def create_app(config: AppConfig | None = None, *, active_hotkey: str = "Alt+Space") -> FastAPI:
+def create_app(
+    config: AppConfig | None = None,
+    *,
+    active_hotkey: str = "Alt+Space",
+    check_updates_on_start: bool = True,
+) -> FastAPI:
     """Construct the local-only FastAPI app."""
     state = AppState(config=config)
     state.active_hotkey = active_hotkey
 
+    def _background_update_check() -> None:
+        try:
+            check_for_updates(state.config.storage_dir(), current_version=__version__, force=False)
+        except Exception:
+            pass
+
     @asynccontextmanager
     async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
         state.scheduler.start()
+        if check_updates_on_start and state.config.auto_update_check:
+            threading.Thread(target=_background_update_check, daemon=True).start()
         try:
             yield
         finally:
@@ -177,8 +201,13 @@ def create_app(config: AppConfig | None = None, *, active_hotkey: str = "Alt+Spa
         cloud_map = configured_providers()
         ram = get_ram_info_gb()
         disk = shutil.disk_usage(Path.home().anchor or "C:\\")
+        upd = get_cached_update_status(state.config.storage_dir(), current_version=__version__)
         return {
             "version": __version__,
+            "auto_update_check": cfg.auto_update_check,
+            "update_available": upd["update_available"],
+            "update_should_notify": upd["should_notify"],
+            "latest_version": upd["latest_version"],
             "provider": cfg.provider,
             "api_ready": bool(cloud_map.get(cfg.provider)),
             "cloud_providers": cloud_map,
@@ -260,6 +289,35 @@ def create_app(config: AppConfig | None = None, *, active_hotkey: str = "Alt+Spa
             raise HTTPException(status_code=503, detail=str(exc)) from exc
         return res
 
+    @app.get("/api/update/status")
+    async def api_update_status() -> dict[str, Any]:
+        return get_cached_update_status(state.config.storage_dir(), current_version=__version__)
+
+    @app.post("/api/update/check")
+    async def api_update_check() -> dict[str, Any]:
+        return await asyncio.to_thread(
+            check_for_updates,
+            state.config.storage_dir(),
+            current_version=__version__,
+            force=True,
+        )
+
+    @app.post("/api/update/dismiss")
+    async def api_update_dismiss(req: UpdateDismissRequest) -> dict[str, Any]:
+        try:
+            return dismiss_update(req.version, state.config.storage_dir(), current_version=__version__)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.post("/api/update/open")
+    async def api_update_open() -> dict[str, Any]:
+        opened, target_url = await asyncio.to_thread(
+            open_download_url,
+            state.config.storage_dir(),
+            current_version=__version__,
+        )
+        return {"ok": opened, "url": target_url}
+
     @app.get("/api/history")
     async def api_history(limit: int = 40) -> dict[str, Any]:
         safe_limit = max(1, min(limit, 200))
@@ -320,6 +378,8 @@ def create_app(config: AppConfig | None = None, *, active_hotkey: str = "Alt+Spa
             merged["voice_language"] = patch.voice_language
         if patch.voice_silence_ms is not None:
             merged["voice_silence_ms"] = patch.voice_silence_ms
+        if patch.auto_update_check is not None:
+            merged["auto_update_check"] = patch.auto_update_check
 
         try:
             new_cfg = AppConfig.model_validate(merged)

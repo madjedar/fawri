@@ -16,6 +16,7 @@ from PIL import Image, ImageDraw
 
 from local_agent.config import load_config
 from local_agent.hotkey import GlobalHotkeyListener, ensure_topmost_watchdog, open_app_window, open_bottom_bar
+from local_agent.updater import get_cached_update_status
 
 def _package_dir() -> Path:
     if getattr(sys, "frozen", False):
@@ -280,6 +281,25 @@ def run_tray_companion(*, port: int = 8765, silent: bool = False) -> None:
     def _toggle_autostart(_icon: Any = None, _item: Any = None) -> None:
         set_autostart(not is_autostart_enabled())
 
+    def _update_menu_text(_item: Any = None) -> str:
+        st = get_cached_update_status(cfg.storage_dir())
+        if st.get("should_notify") and st.get("latest_version"):
+            return f"Update Available (v{st['latest_version']})"
+        return "Check for Updates"
+
+    def _check_updates(_icon: Any = None, _item: Any = None) -> None:
+        def _worker() -> None:
+            try:
+                r = httpx.post(f"{url}/api/update/check", timeout=8.0)
+                if r.status_code == 200 and r.json().get("update_available"):
+                    open_app_window(f"{url}/?update=1", width=1160, height=780, profile_name="desktop")
+                    return
+            except Exception:
+                pass
+            open_app_window(f"{url}/?update=1", width=1160, height=780, profile_name="desktop")
+
+        threading.Thread(target=_worker, daemon=True).start()
+
     def _quit(icon: Any, _item: Any = None) -> None:
         hk_listener.stop()
         server.should_exit = True
@@ -289,6 +309,7 @@ def run_tray_companion(*, port: int = 8765, silent: bool = False) -> None:
     menu = pystray.Menu(
         pystray.MenuItem(hk_label, _open_overlay, default=True),
         pystray.MenuItem("Open Full App", _open_full),
+        pystray.MenuItem(_update_menu_text, _check_updates),
         pystray.MenuItem("Undo Last Change", _undo_last),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(

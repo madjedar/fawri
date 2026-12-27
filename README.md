@@ -13,7 +13,7 @@ python fawri_launcher.py
 
 Build the standalone Windows installer locally:
 ```powershell
-.\packaging\build_installer.ps1 -Version "0.2.2"
+.\packaging\build_installer.ps1 -Version "0.2.3"
 ```
 
 ## Safety Net

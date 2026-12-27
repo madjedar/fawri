@@ -39,6 +39,7 @@ Write-Host "2) Building standalone Fawri.exe via PyInstaller..."
     --hidden-import local_agent.cli `
     --hidden-import local_agent.voice `
     --hidden-import local_agent.hotkey `
+    --hidden-import local_agent.updater `
     --hidden-import local_agent.tools.pc_diagnostics `
     --exclude-module tkinter `
     --exclude-module pytest `

@@ -70,6 +70,23 @@ const el = {
   wlEmail: document.getElementById("wl-email"),
   wlNote: document.getElementById("wl-note"),
   wlDone: document.getElementById("wl-done"),
+  appVersionChip: document.getElementById("app-version-chip"),
+  cfgAutoUpdate: document.getElementById("cfg-auto-update"),
+  btnCheckUpdate: document.getElementById("btn-check-update"),
+  updateBanner: document.getElementById("update-banner"),
+  updateBannerTitle: document.getElementById("update-banner-title"),
+  updateBannerMeta: document.getElementById("update-banner-meta"),
+  updateBtnDetails: document.getElementById("update-btn-details"),
+  updateBtnDownload: document.getElementById("update-btn-download"),
+  updateBtnDismiss: document.getElementById("update-btn-dismiss"),
+  updateModal: document.getElementById("update-modal"),
+  updTitle: document.getElementById("upd-title"),
+  updClose: document.getElementById("upd-close"),
+  updMeta: document.getElementById("upd-meta"),
+  updNotes: document.getElementById("upd-notes"),
+  updShaWrap: document.getElementById("upd-sha-wrap"),
+  updModalDownload: document.getElementById("upd-modal-download"),
+  updModalDismiss: document.getElementById("upd-modal-dismiss"),
   toasts: document.getElementById("toasts"),
 };
 
@@ -77,6 +94,7 @@ let ws = null;
 let isRunning = false;
 let currentTurn = null;
 let stateConfig = null;
+let latestUpdateState = null;
 
 function esc(str) {
   return String(str ?? "").replace(/[&<>"']/g, (c) => ({
@@ -216,6 +234,8 @@ async function refreshStatusAndModels() {
     if (el.cfgVoiceEngine) el.cfgVoiceEngine.value = cfg.voice_tts_engine || "edge";
     if (el.cfgVoiceLang) el.cfgVoiceLang.value = cfg.voice_language || "auto";
     if (el.cfgVoiceSilence) el.cfgVoiceSilence.value = cfg.voice_silence_ms ?? 1200;
+    if (el.appVersionChip && status.version) el.appVersionChip.textContent = `v${status.version}`;
+    if (el.cfgAutoUpdate) el.cfgAutoUpdate.checked = cfg.auto_update_check !== false;
     el.envStatusList.innerHTML = Object.entries(cloudMap)
       .map(([k, ok]) => `${ok ? "✓" : "—"} ${esc(k.toUpperCase())}_API_KEY`)
       .join("<br>");
@@ -664,6 +684,7 @@ el.btnSaveSettings.addEventListener("click", () => {
       voice_tts_engine: el.cfgVoiceEngine ? el.cfgVoiceEngine.value : "edge",
       voice_language: el.cfgVoiceLang ? el.cfgVoiceLang.value : "auto",
       voice_silence_ms: el.cfgVoiceSilence ? Number(el.cfgVoiceSilence.value) : 1200,
+      auto_update_check: el.cfgAutoUpdate ? el.cfgAutoUpdate.checked : true,
     },
     "Settings saved."
   );
@@ -791,12 +812,132 @@ if (el.wlForm) {
   });
 }
 
-if (new URLSearchParams(window.location.search).get("waitlist") === "1") {
+function renderUpdateBanner(upd) {
+  latestUpdateState = upd || null;
+  if (!el.updateBanner) return;
+  if (!upd || !upd.should_notify || !upd.latest_version) {
+    el.updateBanner.hidden = true;
+    return;
+  }
+  if (el.updateBannerTitle) {
+    el.updateBannerTitle.textContent = `يتوفر تحديث جديد: Fawri v${upd.latest_version}`;
+  }
+  if (el.updateBannerMeta) {
+    const parts = [];
+    if (upd.size_mb) parts.push(`${upd.size_mb} MB`);
+    if (upd.release_date) parts.push(upd.release_date);
+    el.updateBannerMeta.textContent = parts.join(" · ");
+  }
+  el.updateBanner.hidden = false;
+}
+
+function openUpdateModal(upd = latestUpdateState) {
+  if (!el.updateModal || !upd || !upd.latest_version) return;
+  if (el.updTitle) el.updTitle.textContent = `تحديث Fawri v${upd.latest_version}`;
+  if (el.updMeta) {
+    const parts = [`v${upd.current_version || "?"} → v${upd.latest_version}`];
+    if (upd.size_mb) parts.push(`${upd.size_mb} MB`);
+    if (upd.release_date) parts.push(upd.release_date);
+    el.updMeta.textContent = parts.join(" · ");
+  }
+  if (el.updNotes) {
+    const notes = upd.notes_ar || upd.notes_en || "يتضمن هذا الإصدار تحسينات وإصلاحات جديدة.";
+    el.updNotes.textContent = notes.replace(/ · /g, "\n• ");
+  }
+  if (el.updShaWrap) {
+    if (upd.sha256) {
+      el.updShaWrap.textContent = `SHA-256: ${upd.sha256}`;
+      el.updShaWrap.hidden = false;
+    } else {
+      el.updShaWrap.hidden = true;
+    }
+  }
+  el.updateModal.hidden = false;
+}
+
+async function fetchUpdateStatus(forceCheck = false, openModalIfAvailable = false) {
+  try {
+    const upd = await apiJson(forceCheck ? "/api/update/check" : "/api/update/status", {
+      method: forceCheck ? "POST" : "GET",
+    });
+    renderUpdateBanner(upd);
+    if (forceCheck) {
+      if (!upd.ok && upd.error) {
+        toast(`تعذر فحص التحديثات: ${upd.error}`, "err");
+      } else if (upd.update_available) {
+        toast(`يتوفر تحديث جديد v${upd.latest_version}`, "ok");
+        if (openModalIfAvailable) openUpdateModal(upd);
+      } else {
+        toast(`تطبيقك محدّث (v${upd.current_version})`, "ok");
+      }
+    } else if (openModalIfAvailable && upd.update_available) {
+      openUpdateModal(upd);
+    }
+  } catch (err) {
+    if (forceCheck) toast(`تعذر فحص التحديثات: ${err.message}`, "err");
+  }
+}
+
+async function triggerUpdateDownload() {
+  try {
+    const res = await apiJson("/api/update/open", { method: "POST" });
+    if (res.ok) {
+      toast("تم فتح رابط تحميل التحديث الرسمي في المتصفح.", "ok");
+    } else if (res.url) {
+      window.open(res.url, "_blank", "noopener,noreferrer");
+    }
+  } catch (err) {
+    toast(err.message, "err");
+  }
+}
+
+async function triggerUpdateDismiss() {
+  if (!latestUpdateState || !latestUpdateState.latest_version) return;
+  try {
+    const upd = await apiJson("/api/update/dismiss", {
+      method: "POST",
+      body: JSON.stringify({ version: latestUpdateState.latest_version }),
+    });
+    renderUpdateBanner(upd);
+    if (el.updateModal) el.updateModal.hidden = true;
+    toast("تم إخفاء إشعار هذا الإصدار مؤقتاً.", "");
+  } catch (err) {
+    toast(err.message, "err");
+  }
+}
+
+if (el.btnCheckUpdate) {
+  el.btnCheckUpdate.addEventListener("click", async () => {
+    el.btnCheckUpdate.disabled = true;
+    el.btnCheckUpdate.textContent = "Checking…";
+    try {
+      await fetchUpdateStatus(true, true);
+    } finally {
+      el.btnCheckUpdate.disabled = false;
+      el.btnCheckUpdate.textContent = "Check for updates";
+    }
+  });
+}
+if (el.updateBtnDetails) el.updateBtnDetails.addEventListener("click", () => openUpdateModal());
+if (el.updateBtnDownload) el.updateBtnDownload.addEventListener("click", triggerUpdateDownload);
+if (el.updateBtnDismiss) el.updateBtnDismiss.addEventListener("click", triggerUpdateDismiss);
+if (el.updClose) el.updClose.addEventListener("click", () => (el.updateModal.hidden = true));
+if (el.updateModal) {
+  el.updateModal.addEventListener("click", (e) => {
+    if (e.target === el.updateModal) el.updateModal.hidden = true;
+  });
+}
+if (el.updModalDownload) el.updModalDownload.addEventListener("click", triggerUpdateDownload);
+if (el.updModalDismiss) el.updModalDismiss.addEventListener("click", triggerUpdateDismiss);
+
+const urlParams = new URLSearchParams(window.location.search);
+if (urlParams.get("waitlist") === "1") {
   openWaitlistModal("QUOTA_EXCEEDED");
 }
 
 refreshStatusAndModels();
 refreshHistory();
+fetchUpdateStatus(urlParams.get("update") === "1", urlParams.get("update") === "1");
 connectWS();
 setInterval(refreshStatusAndModels, 15000);
 el.input.focus();

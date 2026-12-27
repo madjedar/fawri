@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fawri Bar</title>
-  <link rel="icon" href="/static/fawri.ico?v=5" />
-  <link rel="stylesheet" href="/static/styles.css?v=5" />
+  <link rel="icon" href="/static/fawri.ico?v=6" />
+  <link rel="stylesheet" href="/static/styles.css?v=6" />
   <style>
     html, body {
       margin: 0;
@@ -99,6 +99,21 @@
     .icon-btn:hover {
       background: rgba(255, 255, 255, 0.85);
       color: #111c24;
+    }
+    .icon-btn.has-update {
+      position: relative;
+      color: #0e525d;
+    }
+    .icon-btn.has-update::after {
+      content: "";
+      position: absolute;
+      top: 4px;
+      right: 4px;
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: #1e8ea0;
+      box-shadow: 0 0 6px rgba(103, 215, 230, 0.95);
     }
     .model-pick {
       height: 29px;
@@ -366,6 +381,13 @@
           language: st.voice_language || "auto",
           silenceMs: Number(st.voice_silence_ms || 1200),
         };
+        if (st.update_should_notify && st.latest_version) {
+          fullBtn.classList.add("has-update");
+          fullBtn.title = `يتوفر تحديث جديد v${st.latest_version} — افتح النافذة للتحديث`;
+        } else {
+          fullBtn.classList.remove("has-update");
+          fullBtn.title = "Open full window";
+        }
       } catch (_) {}
     }
 

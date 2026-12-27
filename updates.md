@@ -167,3 +167,10 @@
 - Upgraded `cloud_client.py` (Groq presets + `reasoning_effort: low` for `gpt-oss-*` + empty-key `""` stripping in parsed tool JSON args).
 - Added `select_best_route_for_prompt()` in `router.py` and cross-provider `Groq ↔ Gemini` failover in `agent.py`.
 - Upgraded slim bottom bar (`overlay.html`) dropdown to list ready models across BOTH `Groq` & `Gemini` plus `Auto` at the top.
+
+## 2026-12-27 — v0.2.3: Lightweight Auto-Update Checker
+- Added `local_agent/updater.py` — safe, non-intrusive update checker querying `https://fawri-website.pages.dev/api/releases/latest` with 12-hour local caching (`update_check.json`), semver comparison (including pre-release ordering), per-version dismiss support, offline fallback, and strict HTTPS official-host allowlist (`github.com`, `objects.githubusercontent.com`, `fawri-website.pages.dev`).
+- Added `auto_update_check` setting to `config.py`, non-blocking background check on startup + `/api/update/{status,check,dismiss,open}` endpoints + cached update flags in `/api/status`.
+- Added dynamic tray menu entry (`Check for Updates` / `Update Available (vX.Y.Z)`), frosted glass update banner + RTL details modal (Arabic/English notes, file size, release date, SHA-256) in `index.html`/`app.js`/`styles.css`, Settings `Updates` section (`v0.2.3`, auto-check toggle, `Check for updates`), and subtle update indicator dot on the slim bottom bar (`overlay.html`).
+- Bumped version to `0.2.3` (`local_agent/__init__.py`, `pyproject.toml`, `README.md`) and added `local_agent.updater` hidden import to `packaging/build_installer.ps1`.
+- Added `tests/test_updater.py` (**7/7 passed**) + live read-only smoke test against `releases/latest`.

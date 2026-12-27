@@ -18,6 +18,7 @@ BOOL_KEYS = {
     "memory_enabled",
     "voice_auto_send",
     "voice_tts_enabled",
+    "auto_update_check",
 }
 
 
@@ -58,6 +59,7 @@ class AppConfig(BaseModel):
     voice_tts_engine: Literal["edge", "browser"] = Field(default="edge")
     voice_language: Literal["auto", "ar", "en"] = Field(default="auto")
     voice_silence_ms: int = Field(default=1200, ge=500, le=4000)
+    auto_update_check: bool = Field(default=True)
     data_dir: str | None = Field(default=None)
 
     def active_model(self) -> str:
