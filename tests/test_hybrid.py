@@ -26,10 +26,21 @@ def test_env_loader_and_no_secret_leak_in_api(tmp_path: Path, monkeypatch):
     fake_env = tmp_path / ".env"
     fake_secret = "sk-test-secret-do-not-leak-999"
     fake_env.write_text(f"GEMINI_API_KEY={fake_secret}\n# comment\n", encoding="utf-8")
-    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
-    monkeypatch.delenv("GOOGLE_API_KEY", raising=False)
+    for env_key in (
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "GROQ_API_KEY",
+        "OPENAI_API_KEY",
+        "OPENROUTER_API_KEY",
+        "CUSTOM_API_KEY",
+    ):
+        monkeypatch.delenv(env_key, raising=False)
 
-    with patch("local_agent.cloud_client.project_env_path", return_value=fake_env):
+    fake_home = tmp_path / "home"
+    fake_home.mkdir(parents=True, exist_ok=True)
+    with patch("local_agent.cloud_client.project_env_path", return_value=fake_env), patch(
+        "local_agent.cloud_client.Path.home", return_value=fake_home
+    ):
         reload_local_env()
         flags = configured_providers()
         assert flags["gemini"] is True
@@ -38,7 +49,7 @@ def test_env_loader_and_no_secret_leak_in_api(tmp_path: Path, monkeypatch):
         cfg = AppConfig(data_dir=str(tmp_path / "data"), provider="gemini")
         assert cfg.active_model() == "gemini-3.5-flash-lite"
 
-        app = create_app(config=cfg)
+        app = create_app(config=cfg, check_updates_on_start=False)
         client = TestClient(app)
         status = client.get("/api/status")
         assert status.status_code == 200
