@@ -174,3 +174,9 @@
 - Added dynamic tray menu entry (`Check for Updates` / `Update Available (vX.Y.Z)`), frosted glass update banner + RTL details modal (Arabic/English notes, file size, release date, SHA-256) in `index.html`/`app.js`/`styles.css`, Settings `Updates` section (`v0.2.3`, auto-check toggle, `Check for updates`), and subtle update indicator dot on the slim bottom bar (`overlay.html`).
 - Bumped version to `0.2.3` (`local_agent/__init__.py`, `pyproject.toml`, `README.md`) and added `local_agent.updater` hidden import to `packaging/build_installer.ps1`.
 - Added `tests/test_updater.py` (**7/7 passed**) + live read-only smoke test against `releases/latest`.
+
+## 2026-12-27 — v0.2.4: All-Provider Model Picker & Voice/Live Reliability Fixes
+- Fixed full desktop window model selector (`local_agent/static/app.js`, `styles.css`, `index.html`) to list **every ready provider's models** grouped by `<optgroup>` (matching the slim `Alt+Space` bar) and switch `{provider, cloud_model}` together cleanly.
+- Hardened voice transcription (`local_agent/voice.py`): guarded proxy JSON parsing and added clean fallback to a locally configured `GROQ_API_KEY` only when the cloud proxy is unreachable / returns `5xx` (keeping `401` and `429 QUOTA_EXCEEDED` strictly enforced).
+- Improved Live voice mode stability (`local_agent/static/voice.js`, `overlay.html`): resumed suspended `AudioContext`, lowered minimum utterance size (`900` → `512` bytes), tuned VAD threshold (`0.022` → `0.015`), added `MediaRecorder` fallback + mic disconnect handling, auto-stopped Live on fatal errors or 3 consecutive failures, and surfaced voice error messages visibly in the slim bar.
+- Added regression checks in `tests/test_phase3.py` and `tests/test_voice.py`; isolated env vars in `tests/test_hybrid.py` so the full suite passes cleanly on developer machines.

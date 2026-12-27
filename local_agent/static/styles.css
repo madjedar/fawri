@@ -334,7 +334,9 @@ select.control-select:focus {
 }
 
 select.control-select option,
-select.model-pick option {
+select.control-select optgroup,
+select.model-pick option,
+select.model-pick optgroup {
   background: #edf2f6;
   color: var(--ink);
 }

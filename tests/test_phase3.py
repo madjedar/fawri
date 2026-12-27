@@ -31,6 +31,13 @@ def test_desktop_and_overlay_html_served(tmp_path: Path):
     assert r_css.status_code == 200
     assert "--ice" in r_css.text
 
+    r_js = client.get("/static/app.js")
+    assert r_js.status_code == 200
+    # Full desktop model selector must list models across all configured providers, not only activeProv.
+    assert "models.configured_providers" in r_js.text
+    assert "<optgroup label=" in r_js.text
+    assert "val.indexOf(\"::\")" in r_js.text
+
 
 def test_api_status_models_config_history_and_undo(tmp_path: Path):
     client = _make_client(tmp_path)

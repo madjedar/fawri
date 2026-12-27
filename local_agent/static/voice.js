@@ -122,6 +122,7 @@
     let lastVoiceAt = 0;
     let noiseFloor = 0.008;
     let transcribing = false;
+    let liveErrorStreak = 0;
 
     function updateButtons() {
       if (micBtn) {
@@ -165,8 +166,17 @@
       }
     }
 
+    function createRecorder(s, mime) {
+      if (mime) {
+        try {
+          return new MediaRecorder(s, { mimeType: mime });
+        } catch (_) {}
+      }
+      return new MediaRecorder(s);
+    }
+
     async function sendAudioForTranscription(blob, mime, mode) {
-      if (!blob || blob.size < 900) {
+      if (!blob || blob.size < 512) {
         if (mode === "ptt") onState("idle", "");
         return;
       }
@@ -175,6 +185,7 @@
       const cfg = getConfig() || {};
       const lang = cfg.language || "auto";
       const ext = extFromMime(mime || blob.type);
+      let shouldStopLive = false;
       try {
         const resp = await fetch(`/api/voice/transcribe?lang=${encodeURIComponent(lang)}`, {
           method: "POST",
@@ -186,8 +197,12 @@
         });
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) {
-          throw new Error(data.detail || `Voice HTTP ${resp.status}`);
+          const msg = data.detail || `Voice HTTP ${resp.status}`;
+          const err = new Error(msg);
+          err.status = resp.status;
+          throw err;
         }
+        liveErrorStreak = 0;
         const text = String(data.text || "").trim();
         if (text) {
           onState("ready", text);
@@ -196,11 +211,31 @@
           onState(liveActive ? "listening" : "idle", liveActive ? "Listening live…" : "");
         }
       } catch (err) {
-        onError(err.message || "فشل تحويل الصوت إلى نص.");
-        onState(liveActive ? "listening" : "error", err.message || "Voice error");
+        const msg = err.message || "فشل تحويل الصوت إلى نص.";
+        onError(msg);
+        if (mode === "live" && liveActive) {
+          liveErrorStreak += 1;
+          const fatal =
+            err.status === 401 ||
+            err.status === 403 ||
+            err.status === 429 ||
+            /كود الدعوة|GROQ_API_KEY|انتهت جلسة|انتهت حصتك/i.test(msg);
+          if (fatal || liveErrorStreak >= 3) {
+            shouldStopLive = true;
+          } else {
+            onState("listening", msg);
+          }
+        } else {
+          onState("error", msg);
+        }
       } finally {
         transcribing = false;
-        updateButtons();
+        if (shouldStopLive) {
+          stopLive();
+          onState("error", "Live voice stopped — check voice/server settings");
+        } else {
+          updateButtons();
+        }
       }
     }
 
@@ -222,19 +257,20 @@
         const s = await ensureStream();
         const mime = pickMimeType();
         pttChunks = [];
-        pttRecorder = mime ? new MediaRecorder(s, { mimeType: mime }) : new MediaRecorder(s);
-        pttRecorder.ondataavailable = (e) => {
+        const rec = createRecorder(s, mime);
+        pttRecorder = rec;
+        rec.ondataavailable = (e) => {
           if (e.data && e.data.size > 0) pttChunks.push(e.data);
         };
-        pttRecorder.onstop = () => {
-          const usedMime = pttRecorder ? pttRecorder.mimeType || mime : mime;
+        rec.onstop = () => {
+          const usedMime = rec.mimeType || mime;
           const blob = new Blob(pttChunks, { type: usedMime || "audio/webm" });
           pttChunks = [];
           pttRecorder = null;
           if (!liveActive) releaseStream();
           sendAudioForTranscription(blob, usedMime, "ptt");
         };
-        pttRecorder.start();
+        rec.start();
         pttActive = true;
         onState("recording", "Recording… click mic to execute");
         updateButtons();
@@ -261,27 +297,29 @@
       if (liveRecorder || !liveActive) return;
       const mime = pickMimeType();
       liveChunks = [];
+      let rec;
       try {
-        liveRecorder = mime ? new MediaRecorder(s, { mimeType: mime }) : new MediaRecorder(s);
+        rec = createRecorder(s, mime);
+        liveRecorder = rec;
       } catch (_) {
         liveRecorder = null;
         return;
       }
-      liveRecorder.ondataavailable = (e) => {
+      rec.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) liveChunks.push(e.data);
       };
       const started = performance.now();
-      liveRecorder.onstop = () => {
+      rec.onstop = () => {
         const dur = performance.now() - started;
-        const usedMime = liveRecorder ? liveRecorder.mimeType || mime : mime;
+        const usedMime = rec.mimeType || mime;
         const blob = new Blob(liveChunks, { type: usedMime || "audio/webm" });
         liveChunks = [];
-        liveRecorder = null;
-        if (liveActive && dur >= 350 && !isAgentBusy()) {
+        if (liveRecorder === rec) liveRecorder = null;
+        if (liveActive && dur >= 300 && !isAgentBusy()) {
           sendAudioForTranscription(blob, usedMime, "live");
         }
       };
-      liveRecorder.start();
+      rec.start();
       speechStartedAt = performance.now();
       lastVoiceAt = speechStartedAt;
       isSpeaking = true;
@@ -340,6 +378,18 @@
           throw new Error("Live VAD غير مدعوم في هذا المتصفح.");
         }
         audioCtx = new AudioCtx();
+        if (audioCtx.state === "suspended") {
+          await audioCtx.resume().catch(() => {});
+        }
+        const track = (s.getAudioTracks && s.getAudioTracks()[0]) || null;
+        if (track) {
+          track.onended = () => {
+            if (liveActive) {
+              stopLive();
+              onError("انقطع الميكروفون — تم إيقاف الوضع المباشر.");
+            }
+          };
+        }
         const src = audioCtx.createMediaStreamSource(s);
         analyser = audioCtx.createAnalyser();
         analyser.fftSize = 512;
@@ -347,6 +397,7 @@
 
         const buf = new Float32Array(analyser.fftSize);
         liveActive = true;
+        liveErrorStreak = 0;
         noiseFloor = 0.008;
         isSpeaking = false;
         aboveCount = 0;
@@ -365,7 +416,7 @@
             sum += buf[i] * buf[i];
           }
           const rms = Math.sqrt(sum / buf.length);
-          const threshold = Math.max(0.022, noiseFloor * 2.8);
+          const threshold = Math.max(0.015, noiseFloor * 2.6);
           const now = performance.now();
           const cfg = getConfig() || {};
           const silenceMs = Math.max(500, Math.min(4000, Number(cfg.silenceMs || 1200)));

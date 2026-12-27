@@ -201,25 +201,45 @@ async function refreshStatusAndModels() {
     el.toggleFast.classList.toggle("active", !!status.fast_path_enabled);
     el.toggleRoute.classList.toggle("active", !!status.tool_routing_enabled);
 
-    // Populate cloud model selector with Auto first + all preset options.
-    const options = [{ value: "auto", label: "Auto (best for prompt)" }];
+    // Populate cloud model selector across ALL configured providers (matching overlay.html).
+    const presets = models.cloud_presets || {};
+    const ready = models.configured_providers || cloudMap;
+    const activeModel = status.active_model || "auto";
+    const activeVal = activeModel === "auto" ? "auto" : `${activeProv}::${activeModel}`;
     const seen = new Set(["auto"]);
-    const preset = (models.cloud_presets || {})[activeProv] || {};
-    const listModels = [...(preset.models || [])];
-    if (status.active_model && !listModels.includes(status.active_model)) {
-      listModels.unshift(status.active_model);
+    const htmlParts = [
+      `<option value="auto" ${activeVal === "auto" ? "selected" : ""}>Auto (best for prompt)</option>`,
+    ];
+
+    for (const [provName, info] of Object.entries(presets)) {
+      const isReady = !!ready[provName];
+      if (!isReady && provName !== activeProv) continue;
+      const provModels = [...(info.models || [])];
+      if (info.default_model && !provModels.includes(info.default_model)) {
+        provModels.push(info.default_model);
+      }
+      if (provName === activeProv && activeModel !== "auto" && !provModels.includes(activeModel)) {
+        provModels.unshift(activeModel);
+      }
+      const optHtml = [];
+      for (const m of provModels) {
+        if (!m) continue;
+        const val = `${provName}::${m}`;
+        if (seen.has(val)) continue;
+        seen.add(val);
+        const label = m === info.default_model ? `${m} (fast)` : m;
+        optHtml.push(`<option value="${esc(val)}" ${val === activeVal ? "selected" : ""}>${esc(label)}</option>`);
+      }
+      if (optHtml.length) {
+        const groupLabel = info.label || provName;
+        const suffix = isReady ? "" : " (no key)";
+        htmlParts.push(`<optgroup label="${esc(groupLabel + suffix)}">${optHtml.join("")}</optgroup>`);
+      }
     }
-    if (preset.default_model && !listModels.includes(preset.default_model)) {
-      listModels.push(preset.default_model);
-    }
-    for (const m of listModels) {
-      if (!m || seen.has(m)) continue;
-      seen.add(m);
-      options.push({ value: m, label: m === preset.default_model ? `${m} (fast)` : m });
-    }
-    el.modelSelect.innerHTML = options
-      .map((o) => `<option value="${esc(o.value)}" ${o.value === status.active_model ? "selected" : ""}>${esc(o.label)}</option>`)
-      .join("");
+    el.modelSelect.innerHTML = htmlParts.join("");
+    el.modelSelect.title = activeModel === "auto"
+      ? "Auto (best across all ready API providers)"
+      : `${activeProv} / ${activeModel}`;
 
     // Populate Settings inputs.
     el.cfgFast.checked = !!cfg.fast_path_enabled;
@@ -493,7 +513,19 @@ el.providerSelect.addEventListener("change", () => {
 });
 
 el.modelSelect.addEventListener("change", () => {
-  patchConfig({ cloud_model: el.modelSelect.value }, `Model switched to ${el.modelSelect.value}`);
+  const val = el.modelSelect.value;
+  if (val === "auto") {
+    patchConfig({ cloud_model: "auto" }, "Model switched to Auto");
+    return;
+  }
+  if (val.includes("::")) {
+    const idx = val.indexOf("::");
+    const prov = val.slice(0, idx);
+    const mod = val.slice(idx + 2);
+    patchConfig({ provider: prov, cloud_model: mod }, `Model switched to ${mod} (${prov})`);
+    return;
+  }
+  patchConfig({ cloud_model: val }, `Model switched to ${val}`);
 });
 
 el.btnReloadEnv.addEventListener("click", async () => {

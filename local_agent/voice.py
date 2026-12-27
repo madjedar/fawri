@@ -85,15 +85,17 @@ def transcribe_audio(
         ext = "wav" if "wav" in safe_ct else "ogg" if "ogg" in safe_ct else "mp4" if "mp4" in safe_ct else "webm"
         safe_name = f"{safe_name}.{ext}"
 
-    api_key = "" if prefer_cloud else get_provider_api_key("groq")
-    if prefer_cloud or (not api_key and load_cloud_session().get("token")):
-        sess = load_cloud_session()
-        beta_token = str(sess.get("token") or "").strip()
+    direct_groq_key = get_provider_api_key("groq")
+    sess = load_cloud_session()
+    beta_token = str(sess.get("token") or "").strip()
+    use_cloud = prefer_cloud or (not direct_groq_key and bool(beta_token))
+    if use_cloud:
         if not beta_token:
             raise VoiceError("فعّل نسختك التجريبية (Beta) بكود الدعوة أولاً لاستخدام الأوامر الصوتية.")
         base_url = str(sess.get("base_url") or PROVIDER_PRESETS["fawri_cloud"]["base_url"]).rstrip("/")
         owns_client = client is None
         http = client or httpx.Client(timeout=timeout_sec)
+        fallback_to_groq = False
         try:
             resp = http.post(
                 f"{base_url}/api/voice/transcribe",
@@ -108,30 +110,53 @@ def transcribe_audio(
             if resp.status_code == 401:
                 raise VoiceError("انتهت جلسة النسخة التجريبية — أعد تفعيل كود الدعوة.")
             if resp.status_code == 429:
-                data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+                try:
+                    data = resp.json() if resp.headers.get("content-type", "").startswith("application/json") else {}
+                except ValueError:
+                    data = {}
                 if data.get("code") == "QUOTA_EXCEEDED":
                     raise VoiceError("انتهت حصتك المجانية لليوم — سجّل في قائمة الانتظار لباقة Pro للمتابعة.")
                 raise VoiceError("الخدمة الصوتية مزدحمة مؤقتاً — حاول بعد لحظات.")
-            if resp.status_code >= 400:
+            if resp.status_code >= 500 and direct_groq_key:
+                fallback_to_groq = True
+            elif resp.status_code >= 400:
                 raise VoiceError(f"تعذّر تحويل الصوت مؤقتاً (HTTP {resp.status_code}).")
-            data = resp.json()
-            return TranscriptionResult(
-                text=str(data.get("text") or ""),
-                language=str(data.get("language") or ""),
-                duration_sec=float(data.get("duration_sec") or 0.0),
-                model="fawri-voice",
-                dropped_reason=data.get("dropped_reason"),
-            )
+            else:
+                try:
+                    data = resp.json()
+                except ValueError as exc:
+                    if direct_groq_key:
+                        fallback_to_groq = True
+                    else:
+                        raise VoiceError("استجابة غير صالحة من خدمة الصوت السحابية.") from exc
+                if not fallback_to_groq:
+                    return TranscriptionResult(
+                        text=str(data.get("text") or ""),
+                        language=str(data.get("language") or ""),
+                        duration_sec=float(data.get("duration_sec") or 0.0),
+                        model="fawri-voice",
+                        dropped_reason=data.get("dropped_reason"),
+                    )
         except VoiceError:
             raise
         except httpx.TimeoutException as exc:
-            raise VoiceError(f"انتهت مهلة تحويل الصوت ({timeout_sec}s).") from exc
+            if direct_groq_key:
+                fallback_to_groq = True
+            else:
+                raise VoiceError(f"انتهت مهلة تحويل الصوت ({timeout_sec}s).") from exc
         except httpx.HTTPError as exc:
-            raise VoiceError("تعذّر الاتصال بخدمة الصوت السحابية.") from exc
+            if direct_groq_key:
+                fallback_to_groq = True
+            else:
+                raise VoiceError("تعذّر الاتصال بخدمة الصوت السحابية — تحقق من الاتصال بالإنترنت أو أعد تفعيل Beta.") from exc
         finally:
             if owns_client:
                 http.close()
 
+        if not fallback_to_groq:
+            raise VoiceError("تعذّر الاتصال بخدمة الصوت السحابية.")
+
+    api_key = direct_groq_key
     if not api_key:
         raise VoiceError("فعّل نسختك التجريبية (Beta) بكود الدعوة أو أضف GROQ_API_KEY لتفعيل الإدخال الصوتي.")
 

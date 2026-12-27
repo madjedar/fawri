@@ -114,3 +114,52 @@ def test_clean_speech_and_speak_endpoint(tmp_path: Path):
         assert r.status_code == 200
         assert r.headers["content-type"].startswith("audio/mpeg")
         assert r.content == b"ID3FAKEAUDIO"
+
+
+def test_cloud_voice_fallback_and_strict_auth_errors() -> None:
+    import pytest
+
+    from local_agent.voice import VoiceError
+
+    fake_bytes = b"\x00\x01" * 600
+
+    # 1) Unreachable cloud proxy falls back to local GROQ_API_KEY when configured.
+    def _fallback_handler(request: httpx.Request) -> httpx.Response:
+        if "127.0.0.1:8900" in str(request.url):
+            raise httpx.ConnectError("connection refused")
+        assert str(request.url).endswith("/audio/transcriptions")
+        return httpx.Response(
+            200,
+            json={"text": "افتح المفكرة", "language": "arabic", "duration": 1.1, "segments": []},
+            request=request,
+        )
+
+    with patch("local_agent.voice.get_provider_api_key", return_value="test-groq"), patch(
+        "local_agent.voice.load_cloud_session",
+        return_value={"token": "fwr_tok", "base_url": "http://127.0.0.1:8900"},
+    ):
+        http = httpx.Client(transport=httpx.MockTransport(_fallback_handler))
+        res = transcribe_audio(fake_bytes, prefer_cloud=True, client=http)
+        assert res.text == "افتح المفكرة"
+        assert res.model == "whisper-large-v3-turbo"
+
+    # 2) Explicit 401 or 429 QUOTA_EXCEEDED never silently falls back.
+    for status, body in (
+        (401, {"detail": "expired"}),
+        (429, {"code": "QUOTA_EXCEEDED", "detail": "limit reached"}),
+    ):
+        def _deny_handler(request: httpx.Request, _s=status, _b=body) -> httpx.Response:
+            return httpx.Response(_s, json=_b, headers={"content-type": "application/json"}, request=request)
+
+        with patch("local_agent.voice.get_provider_api_key", return_value="test-groq"), patch(
+            "local_agent.voice.load_cloud_session",
+            return_value={"token": "fwr_tok", "base_url": "https://beta.example"},
+        ):
+            http = httpx.Client(transport=httpx.MockTransport(_deny_handler))
+            with pytest.raises(VoiceError):
+                transcribe_audio(fake_bytes, prefer_cloud=True, client=http)
+
+    # 3) voice.js resumes AudioContext and auto-stops Live on fatal server errors.
+    voice_js = (Path(__file__).resolve().parent.parent / "local_agent" / "static" / "voice.js").read_text(encoding="utf-8")
+    assert "audioCtx.resume()" in voice_js
+    assert "shouldStopLive" in voice_js

@@ -140,9 +140,11 @@ def test_update_endpoints_and_config_toggle(tmp_path: Path) -> None:
     tc = TestClient(app)
 
     # Initial cached status is empty and instant.
+    from local_agent import __version__
+
     init_st = tc.get("/api/update/status").json()
     assert init_st["update_available"] is False
-    assert init_st["current_version"] == "0.2.3"
+    assert init_st["current_version"] == __version__
 
     # Toggle auto_update_check via /api/config.
     patched = tc.patch("/api/config", json={"auto_update_check": False})
