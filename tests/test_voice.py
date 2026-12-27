@@ -163,3 +163,38 @@ def test_cloud_voice_fallback_and_strict_auth_errors() -> None:
     voice_js = (Path(__file__).resolve().parent.parent / "local_agent" / "static" / "voice.js").read_text(encoding="utf-8")
     assert "audioCtx.resume()" in voice_js
     assert "shouldStopLive" in voice_js
+
+
+def test_multi_model_live_voice_mode_and_barge_in(tmp_path: Path) -> None:
+    from local_agent.agent import build_system_prompt
+
+    # 1) voice_mode instructs silent instant execution (no conversational replies).
+    normal_sys = build_system_prompt(voice_mode=False)
+    live_sys = build_system_prompt(voice_mode=True)
+    assert "Live execution mode:" not in normal_sys
+    assert "Live execution mode:" in live_sys
+    assert "Do NOT write conversational replies" in live_sys
+
+    # 2) /api/run accepts voice_mode=true cleanly.
+    cfg = AppConfig(data_dir=str(tmp_path / "live"))
+    app = create_app(config=cfg, check_updates_on_start=False)
+    tc = TestClient(app)
+    r = tc.post("/api/run", json={"prompt": "حالة الرام", "voice_mode": True})
+    assert r.status_code == 200
+    assert r.json()["engine"] == "fast-path"
+
+    # 3) Live mode stays SILENT unless voice_tts_enabled is explicitly turned on, and queues overlapping commands.
+    static_dir = Path(__file__).resolve().parent.parent / "local_agent" / "static"
+    voice_js = (static_dir / "voice.js").read_text(encoding="utf-8")
+    app_js = (static_dir / "app.js").read_text(encoding="utf-8")
+    overlay_html = (static_dir / "overlay.html").read_text(encoding="utf-8")
+    assert "createSpeechQueue" in voice_js
+    assert "bargeThreshold" in voice_js
+    assert "480" in voice_js
+    # Ensure Live never forces TTS on automatically
+    assert "voiceCtrl.isLive() || (stateConfig && stateConfig.voice_tts_enabled)" not in app_js
+    assert "voiceCtrl.isLive() || voiceCfg.ttsEnabled" not in overlay_html
+    assert "liveQueue" in app_js and "drainLiveQueue" in app_js
+    assert "liveQueue" in overlay_html and "drainLiveQueue" in overlay_html
+    assert "voice_mode: voiceMode" in app_js
+    assert "voice_mode: voiceMode" in overlay_html

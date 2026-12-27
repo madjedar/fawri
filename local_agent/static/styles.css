@@ -738,6 +738,14 @@ select.model-pick optgroup {
   background: var(--amber-soft) !important;
 }
 
+.btn.voice-live.voice-speaking,
+.icon-btn.voice-live.voice-speaking {
+  border-color: #1e8ea0 !important;
+  color: #0b4a56 !important;
+  background: rgba(103, 215, 230, 0.34) !important;
+  box-shadow: 0 0 14px rgba(103, 215, 230, 0.5) !important;
+}
+
 /* ---------- Frosted Glass Floating Composer ---------- */
 .composer-wrap {
   padding: 10px 24px 20px;

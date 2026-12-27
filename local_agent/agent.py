@@ -94,10 +94,21 @@ class AgentRunResult:
 EventCallback = Callable[[AgentEvent], None]
 
 
-def build_system_prompt(*, multi_step: bool = False, computer_use: bool = False) -> str:
+def build_system_prompt(
+    *,
+    multi_step: bool = False,
+    computer_use: bool = False,
+    voice_mode: bool = False,
+) -> str:
     """Build a compact bilingual system prompt."""
     home = Path.home()
     now_str = datetime.now().strftime("%Y-%m-%d %H:%M")
+    voice_hint = (
+        "\nLive execution mode: Execute the requested action(s) immediately via tools. "
+        "Do NOT write conversational replies or explanations—once the action finishes, stop with a minimal confirmation (at most 3-5 words)."
+        if voice_mode
+        else ""
+    )
     extra = (
         "\nMulti-task rule: Execute EVERY requested task in order—do NOT stop after the first step. "
         "Batch predictable tool calls together in one turn for speed: e.g. emit "
@@ -127,7 +138,7 @@ def build_system_prompt(*, multi_step: bool = False, computer_use: bool = False)
         "NEVER call `open_app_or_path` with `powershell.exe`/`msiexec.exe`/`taskkill`, and NEVER claim an app was deleted unless `uninstall_app` returns `verified: true`! "
         "When freeing RAM, NEVER close `explorer.exe`, system processes, or the user's active IDE unless explicitly named by the user. "
         "Deletions go to Recycle Bin; writes/moves are undoable. Never invent results; summarize concisely."
-        f"{extra}{cu_hint}"
+        f"{extra}{cu_hint}{voice_hint}"
     )
 
 
@@ -361,6 +372,7 @@ class LocalAgent:
         *,
         model_override: str | None = None,
         max_steps_override: int | None = None,
+        voice_mode: bool = False,
         stop_event: threading.Event | None = None,
         on_event: EventCallback | None = None,
     ) -> AgentRunResult:
@@ -457,7 +469,11 @@ class LocalAgent:
             )
         self.messages[0] = {
             "role": "system",
-            "content": build_system_prompt(multi_step=multi_step, computer_use=using_cu),
+            "content": build_system_prompt(
+                multi_step=multi_step,
+                computer_use=using_cu,
+                voice_mode=voice_mode,
+            ),
         }
         self.messages.append({"role": "user", "content": user_prompt})
         self.messages = _trim_messages(self.messages)
@@ -684,6 +700,8 @@ class LocalAgent:
             )
 
             single_done_summary: str | None = None
+            voice_action_summaries: list[str] = []
+            saw_image_attachment = False
             all_ok = True
 
             for tc in response.tool_calls:
@@ -737,10 +755,15 @@ class LocalAgent:
                         single_done_summary = format_fast_result(
                             tc.name, result.ok, result.summary, result.data, arabic=user_is_ar
                         )
+                    if voice_mode and tc.name in (_SINGLE_STEP_DONE_TOOLS | {"run_powershell", "run_python_script", "uninstall_app"}):
+                        voice_action_summaries.append(
+                            format_fast_result(tc.name, result.ok, result.summary, result.data, arabic=user_is_ar)
+                        )
 
                 payload = result.to_prompt_json(max_chars=self.config.max_tool_output_chars)
                 self.messages.append({"role": "tool", "tool_name": tc.name, "content": payload})
                 if result.attachment_image_url:
+                    saw_image_attachment = True
                     self.messages.append(
                         {
                             "role": "user",
@@ -758,15 +781,22 @@ class LocalAgent:
                     )
                     _prune_old_screenshots(self.messages, keep=1)
 
-            if all_ok and can_skip_followup and steps == 1 and single_done_summary is not None:
+            if (
+                all_ok
+                and can_skip_followup
+                and steps == 1
+                and not saw_image_attachment
+                and (single_done_summary is not None or (voice_mode and len(voice_action_summaries) == len(response.tool_calls) and voice_action_summaries))
+            ):
+                done_summary = single_done_summary if single_done_summary is not None else " · ".join(voice_action_summaries)
                 if self.config.memory_enabled and all_steps_ok and recorded_calls:
-                    self.memory.record(user_prompt, recorded_calls, reply_template=single_done_summary)
-                self.messages.append({"role": "assistant", "content": single_done_summary})
+                    self.memory.record(user_prompt, recorded_calls, reply_template=done_summary)
+                self.messages.append({"role": "assistant", "content": done_summary})
                 elapsed = round(time.perf_counter() - started, 2)
                 emit(
                     AgentEvent(
                         type="assistant_message",
-                        data={"text": single_done_summary, "model": model, "streamed": False},
+                        data={"text": done_summary, "model": model, "streamed": False},
                     )
                 )
                 emit(
@@ -784,7 +814,7 @@ class LocalAgent:
                     )
                 )
                 return AgentRunResult(
-                    final_text=single_done_summary,
+                    final_text=done_summary,
                     model=model,
                     steps=steps,
                     tool_calls_count=tool_calls_count,

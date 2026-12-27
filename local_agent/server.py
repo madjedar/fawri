@@ -58,6 +58,7 @@ class RunRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=10000)
     provider: CloudProvider | None = None
     model: str | None = None
+    voice_mode: bool = False
 
 
 class UndoRequest(BaseModel):
@@ -540,6 +541,7 @@ def create_app(
                     state.agent.run_prompt,
                     req.prompt,
                     model_override=model_override,
+                    voice_mode=req.voice_mode,
                     stop_event=state.stop_event,
                     on_event=_collect,
                 )
@@ -593,6 +595,7 @@ def create_app(
                     continue
 
                 model_override = payload.get("model") or None
+                voice_mode = bool(payload.get("voice_mode"))
                 queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
 
                 def _emit(ev: AgentEvent) -> None:
@@ -604,6 +607,7 @@ def create_app(
                         state.agent.run_prompt(
                             prompt,
                             model_override=model_override,
+                            voice_mode=voice_mode,
                             stop_event=state.stop_event,
                             on_event=_emit,
                         )

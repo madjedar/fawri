@@ -1,7 +1,7 @@
 # GEMINI.md — Fawri (`local-agent`) Project Brain
 
 ## Thesis
-**Fawri (`local-agent`, v0.2.4)** is a bilingual (Arabic + English) Windows desktop AI assistant. It uses an online cloud LLM brain (Fawri Cloud Beta session via invite code & email, plus optional direct OpenAI-compatible providers for developers) while executing all **39 desktop tools locally on the PC** with a silent safety net (Windows Recycle Bin, file backups, Undo log, and execution history).
+**Fawri (`local-agent`, v0.2.5)** is a bilingual (Arabic + English) Windows desktop AI assistant. It uses an online cloud LLM brain (Fawri Cloud Beta session via invite code & email, plus optional direct OpenAI-compatible providers for developers) while executing all **39 desktop tools locally on the PC** with a silent safety net (Windows Recycle Bin, file backups, Undo log, and execution history).
 
 ## Tech Stack
 - **Language:** Python 3.14+ (`.venv` local virtual environment; standalone `Fawri.exe` via PyInstaller + NSIS installer)
@@ -46,7 +46,7 @@ local-agent/
 ├── packaging/                 # build_installer.ps1 & NSIS installer.nsi
 ├── .github/workflows/         # windows-build.yml (CI installer build)
 ├── local_agent/
-│   ├── __init__.py            # __version__ ("0.2.4")
+│   ├── __init__.py            # __version__ ("0.2.5")
 │   ├── __main__.py            # python -m local_agent
 │   ├── agent.py               # Bilingual ReAct/tool-calling loop + event emitter
 │   ├── bidi.py                # Terminal Arabic shaping & BiDi helper

@@ -180,3 +180,10 @@
 - Hardened voice transcription (`local_agent/voice.py`): guarded proxy JSON parsing and added clean fallback to a locally configured `GROQ_API_KEY` only when the cloud proxy is unreachable / returns `5xx` (keeping `401` and `429 QUOTA_EXCEEDED` strictly enforced).
 - Improved Live voice mode stability (`local_agent/static/voice.js`, `overlay.html`): resumed suspended `AudioContext`, lowered minimum utterance size (`900` → `512` bytes), tuned VAD threshold (`0.022` → `0.015`), added `MediaRecorder` fallback + mic disconnect handling, auto-stopped Live on fatal errors or 3 consecutive failures, and surfaced voice error messages visibly in the slim bar.
 - Added regression checks in `tests/test_phase3.py` and `tests/test_voice.py`; isolated env vars in `tests/test_hybrid.py` so the full suite passes cleanly on developer machines.
+
+## 2026-12-28 — v0.2.5: Silent Instant-Sync Live Mode (All Models)
+- Kept **Live mode 100% silent by default** (no automatic TTS replies unless the user explicitly enables `Speak replies aloud` in Settings).
+- Cut Live voice dispatch latency (`local_agent/static/voice.js`): `50ms` VAD polling, `~100ms` onset trigger (`aboveCount >= 2`), `480ms` short-command silence cutoff (`620ms` longer), and `220ms` minimum utterance duration.
+- Added overlapping **command queuing** (`liveQueue` / `drainLiveQueue`) in `app.js` and `overlay.html` so consecutive spoken commands execute back-to-back without dropping audio while the previous action is running.
+- Added `voice_mode: bool` to `agent.py` & `server.py` (`/api/run` and `/ws/chat`): skips the extra follow-up LLM chatter step after action tools succeed (saving 1–3s per command across all ready providers) and keeps any fallback confirmation ultra-brief.
+- Kept streaming sentence-by-sentence TTS queue (`createSpeechQueue`) with prefetching & barge-in for users who explicitly enable `Speak replies aloud`.

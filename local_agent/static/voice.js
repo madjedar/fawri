@@ -21,9 +21,62 @@
     return "webm";
   }
 
+  function cleanSpokenText(raw) {
+    return String(raw || "")
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/https?:\/\/\S+/g, "")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/\*\*([^*]+)\*\*/g, "$1")
+      .replace(/\*([^*]+)\*/g, "$1")
+      .replace(/^#+\s*/gm, "")
+      .replace(/^\s*[-•*]\s+/gm, "")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function splitIntoSpokenChunks(raw, maxLen = 240) {
+    const clean = cleanSpokenText(raw);
+    if (!clean || clean.length < 2) return [];
+    const parts = clean.match(/[^.!؟?؛;\n]+[.!؟?؛;\n]*/g) || [clean];
+    const chunks = [];
+    let buf = "";
+    for (const part of parts) {
+      const piece = part.trim();
+      if (!piece) continue;
+      if (!buf) {
+        buf = piece;
+      } else if (buf.length < 14 || buf.length + 1 + piece.length <= maxLen) {
+        buf = `${buf} ${piece}`;
+      } else {
+        chunks.push(buf);
+        buf = piece;
+      }
+      if (buf.length >= maxLen) {
+        chunks.push(buf.slice(0, maxLen).trim());
+        buf = buf.slice(maxLen).trim();
+      }
+    }
+    if (buf) chunks.push(buf);
+    return chunks.filter((c) => c.length >= 2);
+  }
+
   let currentAudio = null;
+  let globalActiveQueue = null;
+  let globalSpeaking = false;
+  let globalLastEndedAt = 0;
+
+  function setGlobalSpeaking(flag) {
+    if (globalSpeaking && !flag) {
+      globalLastEndedAt = performance.now();
+    }
+    globalSpeaking = flag;
+  }
 
   function stopSpeaking() {
+    if (globalActiveQueue) {
+      globalActiveQueue.cancel();
+      return;
+    }
     if (currentAudio) {
       try {
         currentAudio.pause();
@@ -36,62 +89,221 @@
         window.speechSynthesis.cancel();
       } catch (_) {}
     }
+    setGlobalSpeaking(false);
   }
 
-  function speakWithBrowser(text) {
-    if (!window.speechSynthesis || !text) return;
-    stopSpeaking();
-    const isAr = /[\u0600-\u06FF]/.test(text);
-    const utt = new SpeechSynthesisUtterance(text.slice(0, 600));
-    const voices = window.speechSynthesis.getVoices() || [];
-    const match = voices.find((v) =>
-      isAr ? /^ar/i.test(v.lang) : /^en/i.test(v.lang)
-    );
-    if (match) {
-      utt.voice = match;
-      utt.lang = match.lang;
-    } else {
-      utt.lang = isAr ? "ar-SA" : "en-US";
+  function speakWithBrowserPromise(text, isCancelled) {
+    return new Promise((resolve) => {
+      if (!window.speechSynthesis || !text || isCancelled()) {
+        resolve();
+        return;
+      }
+      const isAr = /[\u0600-\u06FF]/.test(text);
+      const utt = new SpeechSynthesisUtterance(text.slice(0, 600));
+      const voices = window.speechSynthesis.getVoices() || [];
+      const match = voices.find((v) =>
+        isAr ? /^ar/i.test(v.lang) : /^en/i.test(v.lang)
+      );
+      if (match) {
+        utt.voice = match;
+        utt.lang = match.lang;
+      } else {
+        utt.lang = isAr ? "ar-SA" : "en-US";
+      }
+      let settled = false;
+      const done = () => {
+        if (!settled) {
+          settled = true;
+          resolve();
+        }
+      };
+      utt.onend = done;
+      utt.onerror = done;
+      window.speechSynthesis.speak(utt);
+    });
+  }
+
+  function createSpeechQueue(opts = {}) {
+    const getEngine =
+      typeof opts.getEngine === "function"
+        ? opts.getEngine
+        : () => opts.engine || "edge";
+    const onSpeakingChange = opts.onSpeakingChange || (() => {});
+
+    let items = [];
+    let running = false;
+    let genId = 0;
+    let activeAbort = null;
+    let activeAudio = null;
+    let activeUrl = null;
+    let spokeAnyInTurn = false;
+    let lastEndedAt = 0;
+
+    function fetchChunkBlob(text, engine, signal) {
+      if (engine === "browser") return Promise.resolve(null);
+      return fetch("/api/voice/speak", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+        signal,
+      })
+        .then((resp) => (resp.ok ? resp.blob() : null))
+        .catch(() => null);
     }
-    window.speechSynthesis.speak(utt);
+
+    function playBlob(blob, myGen) {
+      return new Promise((resolve) => {
+        if (!blob || myGen !== genId) {
+          resolve(false);
+          return;
+        }
+        const url = URL.createObjectURL(blob);
+        const audio = new Audio(url);
+        activeAudio = audio;
+        activeUrl = url;
+        currentAudio = audio;
+        let done = false;
+        const finish = (ok) => {
+          if (done) return;
+          done = true;
+          URL.revokeObjectURL(url);
+          if (activeAudio === audio) activeAudio = null;
+          if (activeUrl === url) activeUrl = null;
+          if (currentAudio === audio) currentAudio = null;
+          resolve(ok);
+        };
+        audio.onended = () => finish(true);
+        audio.onerror = () => finish(false);
+        audio.play().catch(() => finish(false));
+      });
+    }
+
+    async function pump() {
+      if (running) return;
+      running = true;
+      const myGen = genId;
+      globalActiveQueue = api;
+      setGlobalSpeaking(true);
+      onSpeakingChange(true);
+
+      let prefetched = null;
+      let prefetchedFor = null;
+      try {
+        while (items.length > 0 && myGen === genId) {
+          const item = items.shift();
+          const engine = item.engine || getEngine() || "edge";
+          const ctrl = new AbortController();
+          activeAbort = ctrl;
+
+          let blobPromise =
+            prefetched && prefetchedFor === item
+              ? prefetched
+              : fetchChunkBlob(item.text, engine, ctrl.signal);
+          prefetched = null;
+          prefetchedFor = null;
+
+          // Prefetch the very next sentence in parallel for gapless speech.
+          if (items.length > 0 && engine !== "browser") {
+            const nextItem = items[0];
+            const nextEngine = nextItem.engine || getEngine() || "edge";
+            prefetchedFor = nextItem;
+            prefetched = fetchChunkBlob(nextItem.text, nextEngine, ctrl.signal);
+          }
+
+          const blob = await blobPromise;
+          if (myGen !== genId) break;
+          if (blob) {
+            const played = await playBlob(blob, myGen);
+            if (!played && myGen === genId) {
+              await speakWithBrowserPromise(item.text, () => myGen !== genId);
+            }
+          } else if (myGen === genId) {
+            await speakWithBrowserPromise(item.text, () => myGen !== genId);
+          }
+        }
+      } finally {
+        activeAbort = null;
+        if (myGen === genId) {
+          running = false;
+          lastEndedAt = performance.now();
+          setGlobalSpeaking(false);
+          onSpeakingChange(false);
+        }
+      }
+    }
+
+    const api = {
+      resetTurn() {
+        spokeAnyInTurn = false;
+      },
+      didSpeakInTurn() {
+        return spokeAnyInTurn;
+      },
+      enqueue(text, overrideEngine) {
+        const chunks = splitIntoSpokenChunks(text);
+        if (!chunks.length) return;
+        const eng = overrideEngine || getEngine() || "edge";
+        spokeAnyInTurn = true;
+        for (const chunk of chunks) {
+          items.push({ text: chunk, engine: eng });
+        }
+        pump();
+      },
+      cancel() {
+        genId += 1;
+        items = [];
+        running = false;
+        if (activeAbort) {
+          try {
+            activeAbort.abort();
+          } catch (_) {}
+          activeAbort = null;
+        }
+        if (activeAudio) {
+          try {
+            activeAudio.pause();
+            activeAudio.src = "";
+          } catch (_) {}
+          activeAudio = null;
+        }
+        if (activeUrl) {
+          try {
+            URL.revokeObjectURL(activeUrl);
+          } catch (_) {}
+          activeUrl = null;
+        }
+        if (currentAudio) {
+          try {
+            currentAudio.pause();
+            currentAudio.src = "";
+          } catch (_) {}
+          currentAudio = null;
+        }
+        if (typeof window !== "undefined" && window.speechSynthesis) {
+          try {
+            window.speechSynthesis.cancel();
+          } catch (_) {}
+        }
+        lastEndedAt = performance.now();
+        setGlobalSpeaking(false);
+        onSpeakingChange(false);
+      },
+      isSpeaking() {
+        return running || items.length > 0;
+      },
+      lastEndedAt() {
+        return Math.max(lastEndedAt, globalLastEndedAt);
+      },
+    };
+    return api;
   }
 
   async function speakReply(text, opts = {}) {
     const clean = String(text || "").trim();
     if (!clean) return;
-    const engine = opts.engine || "edge";
     stopSpeaking();
-    if (engine === "browser") {
-      speakWithBrowser(clean);
-      return;
-    }
-    try {
-      const resp = await fetch("/api/voice/speak", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: clean }),
-      });
-      if (!resp.ok) {
-        speakWithBrowser(clean);
-        return;
-      }
-      const blob = await resp.blob();
-      const url = URL.createObjectURL(blob);
-      const audio = new Audio(url);
-      currentAudio = audio;
-      audio.onended = () => {
-        URL.revokeObjectURL(url);
-        if (currentAudio === audio) currentAudio = null;
-      };
-      audio.onerror = () => {
-        URL.revokeObjectURL(url);
-        if (currentAudio === audio) currentAudio = null;
-        speakWithBrowser(clean);
-      };
-      await audio.play();
-    } catch (_) {
-      speakWithBrowser(clean);
-    }
+    const q = createSpeechQueue({ engine: opts.engine || "edge" });
+    q.enqueue(clean, opts.engine || "edge");
   }
 
   function createVoiceController(opts) {
@@ -102,7 +314,7 @@
       onTranscript = () => {},
       onError = () => {},
       isAgentBusy = () => false,
-      getConfig = () => ({ language: "auto", silenceMs: 1200 }),
+      getConfig = () => ({ language: "auto", silenceMs: 1200, ttsEngine: "edge" }),
     } = opts;
 
     let stream = null;
@@ -124,19 +336,42 @@
     let transcribing = false;
     let liveErrorStreak = 0;
 
+    const speechQueue = createSpeechQueue({
+      getEngine: () => {
+        const cfg = getConfig() || {};
+        return cfg.ttsEngine || "edge";
+      },
+      onSpeakingChange: (playing) => {
+        updateButtons();
+        if (!liveActive || isSpeaking || transcribing) return;
+        if (playing) {
+          onState("speaking", "Speaking… talk to interrupt");
+        } else {
+          onState("listening", "Live voice ON — speak anytime");
+        }
+      },
+    });
+
     function updateButtons() {
+      const assistantSpeaking = speechQueue.isSpeaking();
       if (micBtn) {
         micBtn.classList.toggle("voice-rec", pttActive);
-        micBtn.title = pttActive ? "Stop & execute voice command" : "Push to talk (click to speak)";
+        micBtn.title = pttActive
+          ? "Stop & execute voice command"
+          : "Push to talk (click to speak)";
       }
       if (liveBtn) {
         liveBtn.classList.toggle("voice-live", liveActive);
         liveBtn.classList.toggle("voice-hearing", liveActive && isSpeaking);
+        liveBtn.classList.toggle(
+          "voice-speaking",
+          liveActive && assistantSpeaking && !isSpeaking
+        );
         liveBtn.title = liveActive
           ? isSpeaking
-            ? "Live voice: hearing you…"
-            : "Live voice ON (click to stop)"
-          : "Live voice mode (auto-listen & execute)";
+            ? "Live sync: hearing command…"
+            : "Live sync ON — speak commands directly (click to stop)"
+          : "Live sync mode (silent instant command execution)";
       }
     }
 
@@ -187,14 +422,17 @@
       const ext = extFromMime(mime || blob.type);
       let shouldStopLive = false;
       try {
-        const resp = await fetch(`/api/voice/transcribe?lang=${encodeURIComponent(lang)}`, {
-          method: "POST",
-          headers: {
-            "Content-Type": (mime || blob.type || "audio/webm").split(";")[0],
-            "X-Filename": `speech.${ext}`,
-          },
-          body: blob,
-        });
+        const resp = await fetch(
+          `/api/voice/transcribe?lang=${encodeURIComponent(lang)}`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": (mime || blob.type || "audio/webm").split(";")[0],
+              "X-Filename": `speech.${ext}`,
+            },
+            body: blob,
+          }
+        );
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) {
           const msg = data.detail || `Voice HTTP ${resp.status}`;
@@ -208,7 +446,10 @@
           onState("ready", text);
           onTranscript(text, mode);
         } else {
-          onState(liveActive ? "listening" : "idle", liveActive ? "Listening live…" : "");
+          onState(
+            liveActive ? "listening" : "idle",
+            liveActive ? "Listening live…" : ""
+          );
         }
       } catch (err) {
         const msg = err.message || "فشل تحويل الصوت إلى نص.";
@@ -243,7 +484,7 @@
       if (liveActive) {
         stopLive();
       }
-      stopSpeaking();
+      speechQueue.cancel();
       if (pttActive && pttRecorder) {
         pttActive = false;
         try {
@@ -315,7 +556,7 @@
         const blob = new Blob(liveChunks, { type: usedMime || "audio/webm" });
         liveChunks = [];
         if (liveRecorder === rec) liveRecorder = null;
-        if (liveActive && dur >= 300 && !isAgentBusy()) {
+        if (liveActive && dur >= 220) {
           sendAudioForTranscription(blob, usedMime, "live");
         }
       };
@@ -345,6 +586,7 @@
         vadTimer = null;
       }
       stopLiveRecordingDiscard();
+      speechQueue.cancel();
       if (audioCtx) {
         try {
           audioCtx.close();
@@ -370,7 +612,7 @@
         } catch (_) {}
         pttRecorder = null;
       }
-      stopSpeaking();
+      speechQueue.cancel();
       try {
         const s = await ensureStream();
         const AudioCtx = window.AudioContext || window.webkitAudioContext;
@@ -401,15 +643,12 @@
         noiseFloor = 0.008;
         isSpeaking = false;
         aboveCount = 0;
-        onState("listening", "Live voice ON — speak anytime");
+        onState("listening", "Live sync ON — speak commands directly");
         updateButtons();
 
         vadTimer = setInterval(() => {
           if (!liveActive || !analyser) return;
-          if (isAgentBusy() || transcribing) {
-            if (isSpeaking) stopLiveRecordingDiscard();
-            return;
-          }
+          if (transcribing) return;
           analyser.getFloatTimeDomainData(buf);
           let sum = 0;
           for (let i = 0; i < buf.length; i++) {
@@ -419,16 +658,36 @@
           const threshold = Math.max(0.015, noiseFloor * 2.6);
           const now = performance.now();
           const cfg = getConfig() || {};
-          const silenceMs = Math.max(500, Math.min(4000, Number(cfg.silenceMs || 1200)));
+          const configuredSilence = Math.max(400, Math.min(4000, Number(cfg.silenceMs || 1200)));
+          const assistantSpeaking = speechQueue.isSpeaking();
+
+          // Echo-tail guard only if the user explicitly enabled TTS replies.
+          if (!isSpeaking && !assistantSpeaking && now - speechQueue.lastEndedAt() < 240) {
+            aboveCount = 0;
+            return;
+          }
 
           if (!isSpeaking) {
+            if (assistantSpeaking) {
+              const bargeThreshold = Math.max(0.055, threshold * 2.4);
+              if (rms >= bargeThreshold) {
+                aboveCount += 1;
+                if (aboveCount >= 4) {
+                  aboveCount = 0;
+                  speechQueue.cancel();
+                  startLiveUtterance(s);
+                }
+              } else {
+                aboveCount = 0;
+              }
+              return;
+            }
             if (rms < threshold) {
               noiseFloor = noiseFloor * 0.94 + rms * 0.06;
               aboveCount = 0;
             } else {
               aboveCount += 1;
-              if (aboveCount >= 3) {
-                stopSpeaking();
+              if (aboveCount >= 2) {
                 startLiveUtterance(s);
               }
             }
@@ -436,11 +695,17 @@
             if (rms >= threshold * 0.8) {
               lastVoiceAt = now;
             }
-            if (now - lastVoiceAt >= silenceMs || now - speechStartedAt >= 18000) {
+            // Ultra-snappy instant-action cutoff in Live mode (480ms short command, 620ms longer).
+            const spokenMs = now - speechStartedAt;
+            const liveSilenceMs =
+              spokenMs < 1800
+                ? Math.min(configuredSilence, 480)
+                : Math.min(configuredSilence, 620);
+            if (now - lastVoiceAt >= liveSilenceMs || spokenMs >= 16000) {
               stopLiveUtteranceAndSend();
             }
           }
-        }, 60);
+        }, 50);
       } catch (err) {
         stopLive();
         onError(err.message || "تعذّر تفعيل الصوت المباشر.");
@@ -458,11 +723,18 @@
       stopLive,
       isLive: () => liveActive,
       isRecording: () => pttActive || isSpeaking,
+      isSpeaking: () => speechQueue.isSpeaking(),
+      enqueueSpeech: (text, eng) => speechQueue.enqueue(text, eng),
+      cancelSpeech: () => speechQueue.cancel(),
+      resetSpeechTurn: () => speechQueue.resetTurn(),
+      didSpeakInTurn: () => speechQueue.didSpeakInTurn(),
     };
   }
 
   window.LocalAgentVoice = {
+    createSpeechQueue,
     createVoiceController,
+    splitIntoSpokenChunks,
     speakReply,
     stopSpeaking,
   };

@@ -95,6 +95,8 @@ let isRunning = false;
 let currentTurn = null;
 let stateConfig = null;
 let latestUpdateState = null;
+let voiceCtrl = null;
+const liveQueue = [];
 
 function esc(str) {
   return String(str ?? "").replace(/[&<>"']/g, (c) => ({
@@ -433,15 +435,21 @@ function connectWS() {
       currentTurn.pulseRow.hidden = true;
     } else if (msg.type === "stream_line") {
       currentTurn.pulseRow.hidden = true;
-      currentTurn.bodyEl.textContent += (currentTurn.bodyEl.textContent ? "\n" : "") + (d.text || "");
+      const lineText = d.text || "";
+      currentTurn.bodyEl.textContent += (currentTurn.bodyEl.textContent ? "\n" : "") + lineText;
+      const wantSpeak = voiceCtrl && stateConfig && stateConfig.voice_tts_enabled;
+      if (wantSpeak && lineText.trim()) {
+        voiceCtrl.enqueueSpeech(lineText, stateConfig.voice_tts_engine || "edge");
+      }
       scrollToBottom();
     } else if (msg.type === "assistant_message") {
       currentTurn.pulseRow.hidden = true;
       if (!d.streamed) {
         currentTurn.bodyEl.textContent = d.text || "";
       }
-      if (stateConfig && stateConfig.voice_tts_enabled && window.LocalAgentVoice && d.text) {
-        window.LocalAgentVoice.speakReply(d.text, { engine: stateConfig.voice_tts_engine || "edge" });
+      const wantSpeak = voiceCtrl && stateConfig && stateConfig.voice_tts_enabled;
+      if (wantSpeak && d.text && (!d.streamed || !voiceCtrl.didSpeakInTurn())) {
+        voiceCtrl.enqueueSpeech(d.text, stateConfig.voice_tts_engine || "edge");
       }
       scrollToBottom();
     } else if (msg.type === "quota_exceeded") {
@@ -453,6 +461,7 @@ function connectWS() {
       currentTurn.bodyEl.classList.add("error-text");
       currentTurn.bodyEl.textContent = d.message || "Error";
       setRunning(false);
+      drainLiveQueue();
     } else if (msg.type === "done") {
       currentTurn.pulseRow.hidden = true;
       const engine = d.engine || "llm";
@@ -461,16 +470,32 @@ function connectWS() {
       currentTurn.elapsedEl.textContent = `${d.elapsed_sec}s · ${d.steps} step(s)`;
       setRunning(false);
       scrollToBottom();
+      drainLiveQueue();
     }
   };
 }
 
-function sendPrompt(text) {
+function drainLiveQueue() {
+  if (!liveQueue.length || isRunning || !ws || ws.readyState !== 1) return;
+  const next = liveQueue.shift();
+  sendPrompt(next.text, { voiceMode: next.voiceMode });
+}
+
+function sendPrompt(text, opts = {}) {
   const clean = text.trim();
-  if (!clean || isRunning || !ws || ws.readyState !== 1) return;
+  if (!clean || !ws || ws.readyState !== 1) return;
+  if (isRunning) {
+    if (opts.voiceMode) liveQueue.push({ text: clean, voiceMode: true });
+    return;
+  }
+  if (voiceCtrl) {
+    voiceCtrl.cancelSpeech();
+    voiceCtrl.resetSpeechTurn();
+  }
+  const voiceMode = !!(opts.voiceMode || (voiceCtrl && voiceCtrl.isLive()));
   currentTurn = createTurnUI(clean);
   setRunning(true);
-  ws.send(JSON.stringify({ action: "run", prompt: clean }));
+  ws.send(JSON.stringify({ action: "run", prompt: clean, voice_mode: voiceMode }));
   el.input.value = "";
   autoResize();
 }
@@ -731,21 +756,24 @@ if (el.btnTestTts) {
 }
 
 if (window.LocalAgentVoice && el.micBtn && el.liveBtn) {
-  window.LocalAgentVoice.createVoiceController({
+  voiceCtrl = window.LocalAgentVoice.createVoiceController({
     micBtn: el.micBtn,
     liveBtn: el.liveBtn,
     isAgentBusy: () => isRunning,
     getConfig: () => ({
       language: (stateConfig && stateConfig.voice_language) || "auto",
       silenceMs: (stateConfig && stateConfig.voice_silence_ms) || 1200,
+      ttsEngine: (stateConfig && stateConfig.voice_tts_engine) || "edge",
     }),
     onState: (mode, note) => {
       if (mode === "transcribing") {
-        el.connLabel.textContent = "Transcribing voice…";
+        el.connLabel.textContent = "Syncing command…";
       } else if (mode === "recording") {
-        el.connLabel.textContent = note || "Recording…";
+        el.connLabel.textContent = note || "Listening…";
+      } else if (mode === "speaking") {
+        el.connLabel.textContent = note || "Speaking…";
       } else if (mode === "listening") {
-        el.connLabel.textContent = "Live voice ON — speak anytime";
+        el.connLabel.textContent = "Live sync ON — speak commands directly";
       } else if (mode === "idle") {
         el.connLabel.textContent = "Connected · 127.0.0.1";
       }
@@ -753,7 +781,7 @@ if (window.LocalAgentVoice && el.micBtn && el.liveBtn) {
     onTranscript: (text, mode) => {
       const autoSend = !stateConfig || stateConfig.voice_auto_send !== false;
       if (autoSend || mode === "live") {
-        sendPrompt(text);
+        sendPrompt(text, { voiceMode: mode === "live" });
       } else {
         el.input.value = text;
         autoResize();

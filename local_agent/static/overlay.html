@@ -4,8 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Fawri Bar</title>
-  <link rel="icon" href="/static/fawri.ico?v=6" />
-  <link rel="stylesheet" href="/static/styles.css?v=6" />
+  <link rel="icon" href="/static/fawri.ico?v=7" />
+  <link rel="stylesheet" href="/static/styles.css?v=7" />
   <style>
     html, body {
       margin: 0;
@@ -190,8 +190,8 @@
     </div>
   </div>
 
-  <script src="/static/motion.js?v=7"></script>
-  <script src="/static/voice.js?v=7"></script>
+  <script src="/static/motion.js?v=9"></script>
+  <script src="/static/voice.js?v=9"></script>
   <script>
     const inputEl = document.getElementById("ov-input");
     const micBtn = document.getElementById("ov-mic");
@@ -207,6 +207,7 @@
 
     let ws = null;
     let running = false;
+    const liveQueue = [];
     let voiceCfg = { autoSend: true, ttsEnabled: false, ttsEngine: "edge", language: "auto", silenceMs: 1200 };
     let voiceCtrl = null;
 
@@ -247,25 +248,47 @@
           fetch("/api/window/open-full", { method: "POST" }).catch(() => {});
         } else if (msg.type === "error") {
           setState("err", d.message || "Error");
+          drainLiveQueue();
+        } else if (msg.type === "stream_line" && d.text) {
+          barRow.title = String(d.text).slice(0, 300);
+          if (voiceCtrl && voiceCfg.ttsEnabled) {
+            voiceCtrl.enqueueSpeech(d.text, voiceCfg.ttsEngine);
+          }
         } else if (msg.type === "assistant_message" && d.text) {
           barRow.title = String(d.text).slice(0, 300);
-          if (voiceCfg.ttsEnabled && window.LocalAgentVoice) {
-            window.LocalAgentVoice.speakReply(d.text, { engine: voiceCfg.ttsEngine });
+          if (voiceCtrl && voiceCfg.ttsEnabled && (!d.streamed || !voiceCtrl.didSpeakInTurn())) {
+            voiceCtrl.enqueueSpeech(d.text, voiceCfg.ttsEngine);
           }
         } else if (msg.type === "done") {
           const usedModel = d.model && d.model !== "fast-path" ? ` · ${shortLabel(d.model)}` : "";
-          const liveNote = voiceCtrl && voiceCtrl.isLive() ? " · Live listening" : "";
+          const liveNote = voiceCtrl && voiceCtrl.isLive() ? " · Live sync" : "";
           setState("ok", `Done (${d.elapsed_sec}s)${usedModel}${liveNote}`);
+          drainLiveQueue();
         }
       };
     }
 
-    function submitText(text) {
+    function drainLiveQueue() {
+      if (!liveQueue.length || running || !ws || ws.readyState !== 1) return;
+      const next = liveQueue.shift();
+      submitText(next.text, { voiceMode: next.voiceMode });
+    }
+
+    function submitText(text, opts = {}) {
       const clean = String(text || "").trim();
-      if (!clean || running || !ws || ws.readyState !== 1) return;
+      if (!clean || !ws || ws.readyState !== 1) return;
+      if (running) {
+        if (opts.voiceMode) liveQueue.push({ text: clean, voiceMode: true });
+        return;
+      }
+      if (voiceCtrl) {
+        voiceCtrl.cancelSpeech();
+        voiceCtrl.resetSpeechTurn();
+      }
+      const voiceMode = !!(opts.voiceMode || (voiceCtrl && voiceCtrl.isLive()));
       inputEl.value = "";
-      setState("busy", "Working in background…");
-      ws.send(JSON.stringify({ action: "run", prompt: clean }));
+      setState("busy", "Executing…");
+      ws.send(JSON.stringify({ action: "run", prompt: clean, voice_mode: voiceMode }));
     }
 
     function submit() {
@@ -396,16 +419,20 @@
         micBtn,
         liveBtn,
         isAgentBusy: () => running,
-        getConfig: () => ({ language: voiceCfg.language, silenceMs: voiceCfg.silenceMs }),
+        getConfig: () => ({
+          language: voiceCfg.language,
+          silenceMs: voiceCfg.silenceMs,
+          ttsEngine: voiceCfg.ttsEngine,
+        }),
         onState: (mode, note) => {
-          if (running) return;
+          if (running && mode !== "speaking") return;
           if (mode === "transcribing") {
             dotEl.hidden = true;
             spinEl.hidden = false;
             spinEl.title = note || "Transcribing…";
           } else if (mode === "error") {
             setState("err", note || "Voice error");
-          } else if (mode === "recording" || mode === "listening") {
+          } else if (mode === "recording" || mode === "listening" || mode === "speaking") {
             spinEl.hidden = true;
             dotEl.hidden = false;
             dotEl.className = "mini-dot";
@@ -420,7 +447,7 @@
         },
         onTranscript: (text, mode) => {
           if (voiceCfg.autoSend || mode === "live") {
-            submitText(text);
+            submitText(text, { voiceMode: mode === "live" });
           } else {
             inputEl.value = text;
             inputEl.focus();
