@@ -184,6 +184,145 @@ class FastPathMatch:
     arabic: bool
 
 
+def match_win_control_fast_path(text: str, arabic: bool) -> FastPathMatch | None:
+    """Zero-cost (<0.1s) deterministic matcher for native Windows volume, media, brightness, clipboard, screenshot & quick actions."""
+    low = text.strip().rstrip(".!?؟").lower()
+    if not low or len(low) > 80:
+        return None
+
+    # 1) Volume controls
+    m_vol_set = re.match(
+        r"^(?:(?:set\s+)?volume(?:\s+to)?\s+(\d{1,3})\s*%?|(?:خلي\s+|اضبط\s+|حط\s+)?(?:ال)?صوت(?:\s+على|\s+عند)?\s+(\d{1,3})\s*%?)$",
+        low,
+    )
+    if m_vol_set:
+        lvl = max(0, min(100, int(m_vol_set.group(1) or m_vol_set.group(2))))
+        return FastPathMatch(tool="control_volume", args={"action": "set", "level": lvl}, arabic=arabic)
+    if re.match(r"^(?:un)?mute(?:\s+(?:the\s+)?(?:volume|sound|audio))?$|^(?:اكتم|إكتم|كتم|فك\s+كتم|الغاء\s+كتم|إلغاء\s+كتم)\s*(?:ال)?صوت?$", low):
+        return FastPathMatch(tool="control_volume", args={"action": "mute"}, arabic=arabic)
+    if re.match(r"^(?:(?:turn\s+up|increase|raise)\s+(?:the\s+)?volume|volume\s+up|louder)$|^(?:ارفع|علي|علّي|زود|زيد)\s+(?:ال)?صوت$", low):
+        return FastPathMatch(tool="control_volume", args={"action": "up", "steps": 5}, arabic=arabic)
+    if re.match(r"^(?:(?:turn\s+down|decrease|lower)\s+(?:the\s+)?volume|volume\s+down|quieter|softer)$|^(?:خفض|اخفض|نقص|وطي|وطّي|قلل)\s+(?:ال)?صوت$", low):
+        return FastPathMatch(tool="control_volume", args={"action": "down", "steps": 5}, arabic=arabic)
+
+    # 2) Media controls
+    if re.match(r"^(?:play\s*/?\s*pause|pause(?:\s+(?:music|video|media))?|resume(?:\s+(?:music|video|media))?|play\s+music)$|^(?:اوقف|أوقف|وقف|إيقاف\s+مؤقت|ايقاف\s+مؤقت|كمل|كمّل)\s+(?:ال)?(?:موسيقى|اغنية|أغنية|فيديو|صوت)$|^(?:إيقاف|ايقاف)\s+مؤقت$", low):
+        return FastPathMatch(tool="control_media", args={"action": "play_pause"}, arabic=arabic)
+    if re.match(r"^(?:next\s+(?:song|track|video)|skip(?:\s+(?:song|track))?)$|^(?:ال)?(?:اغنية|أغنية|مقطع)\s+(?:ال)?تالي(?:ة)?$|^التالي$", low):
+        return FastPathMatch(tool="control_media", args={"action": "next"}, arabic=arabic)
+    if re.match(r"^(?:prev(?:ious)?\s+(?:song|track|video))$|^(?:ال)?(?:اغنية|أغنية|مقطع)\s+(?:ال)?سابق(?:ة)?$|^السابق$", low):
+        return FastPathMatch(tool="control_media", args={"action": "prev"}, arabic=arabic)
+
+    # 3) Screen brightness
+    m_br_set = re.match(
+        r"^(?:(?:set\s+)?(?:screen\s+)?brightness(?:\s+to)?\s+(\d{1,3})\s*%?|(?:خلي\s+|اضبط\s+|حط\s+)?(?:ال)?سطوع(?:\s+الشاشة)?(?:\s+على|\s+عند)?\s+(\d{1,3})\s*%?)$",
+        low,
+    )
+    if m_br_set:
+        lvl = max(0, min(100, int(m_br_set.group(1) or m_br_set.group(2))))
+        return FastPathMatch(tool="set_brightness", args={"level": lvl}, arabic=arabic)
+    if re.match(r"^(?:brightness\s+up|increase\s+brightness|raise\s+brightness|brighter)$|^(?:ارفع|علي|علّي|زيد|زود)\s+(?:ال)?(?:سطوع|اضاءة|إضاءة)(?:\s+الشاشة)?$", low):
+        return FastPathMatch(tool="set_brightness", args={"delta": 15}, arabic=arabic)
+    if re.match(r"^(?:brightness\s+down|decrease\s+brightness|lower\s+brightness|dim(?:\s+screen)?)$|^(?:خفض|اخفض|نقص|قلل|خفف)\s+(?:ال)?(?:سطوع|اضاءة|إضاءة)(?:\s+الشاشة)?$", low):
+        return FastPathMatch(tool="set_brightness", args={"delta": -15}, arabic=arabic)
+
+    # 4) Clipboard read/clear (never collides with file copy)
+    if re.match(r"^(?:read|show|check|get|what'?s\s+in)\s+(?:my\s+)?clipboard$|^(?:اقرأ|اعرض|شوف|وش\s+في)\s+(?:ال)?حافظة$", low):
+        return FastPathMatch(tool="clipboard_tool", args={"action": "read"}, arabic=arabic)
+    if re.match(r"^(?:clear|empty|wipe)\s+(?:my\s+)?clipboard$|^(?:امسح|فرغ|فرّغ|نظف)\s+(?:ال)?حافظة$", low):
+        return FastPathMatch(tool="clipboard_tool", args={"action": "clear"}, arabic=arabic)
+
+    # 5) Local PNG screenshot (zero Vision LLM cost!)
+    if re.match(r"^(?:take\s+(?:a\s+)?screenshot|screenshot|capture\s+(?:the\s+)?screen|print\s*screen)$|^(?:خذ\s+)?لقطة\s+شاشة$|^(?:صور|صوّر|التقط)\s+(?:ال)?شاشة$", low):
+        return FastPathMatch(tool="take_screenshot", args={}, arabic=arabic)
+
+    # 6) Safe Windows quick actions
+    if re.match(r"^(?:lock(?:\s+(?:the\s+)?(?:screen|pc|computer|laptop))?)$|^(?:اقفل|أقفل|قفل)\s+(?:ال)?(?:شاشة|جهاز|كمبيوتر)$", low):
+        return FastPathMatch(tool="system_quick_action", args={"action": "lock"}, arabic=arabic)
+    if re.match(r"^(?:sleep(?:\s+(?:pc|computer|laptop))?|go\s+to\s+sleep)$|^(?:وضع\s+السكون|سكون|نوم\s+الجهاز)$", low):
+        return FastPathMatch(tool="system_quick_action", args={"action": "sleep"}, arabic=arabic)
+    if re.match(r"^(?:empty|clear)\s+(?:the\s+)?(?:recycle\s*bin|trash)$|^(?:فرغ|فرّغ|افرغ|أفرغ|امسح|نظف)\s+(?:ال)?(?:سلة|سلة\s+المحذوفات)$", low):
+        return FastPathMatch(tool="system_quick_action", args={"action": "empty_recycle_bin"}, arabic=arabic)
+    if re.match(r"^(?:toggle\s+dark\s+mode|dark\s+mode|light\s+mode|switch\s+theme)$|^(?:الوضع\s+(?:الليلي|الداكن|الفاتح)|غير\s+(?:ال)?ثيم|غيّر\s+(?:ال)?ثيم)$", low):
+        return FastPathMatch(tool="system_quick_action", args={"action": "toggle_dark_mode"}, arabic=arabic)
+    if re.match(r"^(?:show\s+desktop|minimize\s+all(?:\s+windows)?|hide\s+all\s+windows)$|^(?:اظهر|أظهر)\s+سطح\s+المكتب$|^(?:صغر|صغّر)\s+(?:كل\s+)?(?:ال)?نوافذ$", low):
+        return FastPathMatch(tool="system_quick_action", args={"action": "show_desktop"}, arabic=arabic)
+
+    # 7) Window management (active window)
+    if re.match(r"^(?:maximize(?:\s+(?:window|this))?)$|^(?:كبر|كبّر)\s+(?:ال)?نافذة$", low):
+        return FastPathMatch(tool="manage_window", args={"action": "maximize"}, arabic=arabic)
+    if re.match(r"^(?:minimize(?:\s+(?:window|this))?)$|^(?:صغر|صغّر)\s+(?:ال)?نافذة$", low):
+        return FastPathMatch(tool="manage_window", args={"action": "minimize"}, arabic=arabic)
+    if re.match(r"^(?:snap\s+(?:window\s+)?left|move\s+window\s+left)$|^(?:حط|ثبت|انقل)\s+(?:ال)?نافذة\s+(?:على\s+)?(?:ال)?يسار$", low):
+        return FastPathMatch(tool="manage_window", args={"action": "snap_left"}, arabic=arabic)
+    if re.match(r"^(?:snap\s+(?:window\s+)?right|move\s+window\s+right)$|^(?:حط|ثبت|انقل)\s+(?:ال)?نافذة\s+(?:على\s+)?(?:ال)?يمين$", low):
+        return FastPathMatch(tool="manage_window", args={"action": "snap_right"}, arabic=arabic)
+
+    # 8) Network & power shortcuts
+    if re.match(r"^(?:flush\s+dns|clear\s+dns(?:\s+cache)?)$|^(?:نظف|فرغ|امسح)\s+(?:ال)?(?:dns|كاش\s+الانترنت|ذاكرة\s+الشبكة)$", low):
+        return FastPathMatch(tool="control_network", args={"action": "flush_dns"}, arabic=arabic)
+    if re.match(r"^(?:list\s+wi[- ]?fi(?:\s+networks)?|wi[- ]?fi\s+networks)$|^(?:اعرض|شوف)\s+شبكات\s+(?:ال)?واي\s*فاي$", low):
+        return FastPathMatch(tool="control_network", args={"action": "wifi_list"}, arabic=arabic)
+    if re.match(r"^(?:cancel\s+shutdown|abort\s+shutdown)$|^(?:الغاء|إلغاء|الغي|ألغِ)\s+(?:ال)?(?:ايقاف|إيقاف|إطفاء|اطفاء)$", low):
+        return FastPathMatch(tool="manage_power", args={"action": "cancel_shutdown"}, arabic=arabic)
+    if re.match(r"^(?:power\s+plan|battery\s+plan)$|^(?:خطة|وضع)\s+(?:ال)?طاقة$", low):
+        return FastPathMatch(tool="manage_power", args={"action": "get_plan"}, arabic=arabic)
+    if re.match(r"^(?:restart\s+explorer)$|^(?:أعد|اعد)\s+تشغيل\s+(?:ال)?(?:explorer|اكسبلورر|مستكشف\s+الملفات)$", low):
+        return FastPathMatch(tool="manage_power", args={"action": "restart_explorer"}, arabic=arabic)
+
+    # 9) Temp cleanup, winget updates, startup apps
+    if re.match(r"^(?:clean\s+temp(?:\s+files)?(?:\s+preview)?|temp\s+cleanup)$|^(?:فحص|معاينة)\s+(?:ال)?ملفات\s+(?:ال)?مؤقتة$", low):
+        return FastPathMatch(tool="clean_temp_files", args={"dry_run": True}, arabic=arabic)
+    if re.match(r"^(?:check\s+(?:app|software)\s+updates|list\s+upgradable|winget\s+upgrade)$|^(?:تحديثات\s+البرامج|التطبيقات\s+القابلة\s+للتحديث)$", low):
+        return FastPathMatch(tool="manage_packages", args={"action": "list_upgradable"}, arabic=arabic)
+    if re.match(r"^(?:startup\s+apps|list\s+startup)$|^(?:برامج|تطبيقات)\s+بدء\s+التشغيل$", low):
+        return FastPathMatch(tool="check_startup_and_processes", args={"action": "list_startup"}, arabic=arabic)
+
+    # 10) Local countdown timers (e.g. "timer 5 minutes", "مؤقت 10 ثواني", "cancel timers")
+    if re.match(r"^(?:cancel|stop|clear)\s+timers?$|^(?:الغاء|إلغاء|اوقف|أوقف)\s+(?:ال)?مؤقت(?:ات)?$", low):
+        return FastPathMatch(tool="local_timer", args={"action": "cancel"}, arabic=arabic)
+    if re.match(r"^(?:list|show)\s+timers?$|^(?:اعرض|شوف)\s+(?:ال)?مؤقت(?:ات)?$", low):
+        return FastPathMatch(tool="local_timer", args={"action": "list"}, arabic=arabic)
+    m_timer = re.match(
+        r"^(?:set\s+)?(?:a\s+)?(?:timer|alarm)\s+(?:for\s+)?(\d+)\s*(s|sec|secs|seconds?|m|min|mins|minutes?|h|hr|hrs|hours?)?$"
+        r"|^(?:مؤقت|منبه|تايمر)\s+(?:لمدة\s+)?(\d+)\s*(ثانية|ثوان|ثواني|ث|دقيقة|دقائق|د|ساعة|ساعات|س)?$",
+        low,
+    )
+    if m_timer:
+        num = int(m_timer.group(1) or m_timer.group(3))
+        unit = (m_timer.group(2) or m_timer.group(4) or "s").lower()
+        mult = 3600 if unit.startswith(("h", "س")) else 60 if unit.startswith(("m", "د")) else 1
+        secs = max(1, min(86400, num * mult))
+        return FastPathMatch(tool="local_timer", args={"action": "start", "seconds": secs}, arabic=arabic)
+
+    # 11) Windows Settings pages
+    m_set = re.match(
+        r"^(?:open\s+)?(wifi|wi-fi|bluetooth|display|sound|battery|power|storage|apps|startup|updates?|defender|privacy|mic|camera|keyboard|language|datetime|personalize|themes|taskbar|about|network|notifications)\s+settings?$"
+        r"|^(?:افتح\s+)?(?:إعدادات|اعدادات)\s+(الواي\s*فاي|واي\s*فاي|البلوتوث|بلوتوث|الشاشة|الصوت|البطارية|الطاقة|التخزين|التطبيقات|بدء\s+التشغيل|التحديثات|الحماية|الخصوصية|الميكروفون|الكاميرا|الكيبورد|اللغة|الوقت|المظهر|الثيمات|شريط\s+المهام|الشبكة|الاشعارات|الإشعارات|النظام)$",
+        low,
+    )
+    if m_set:
+        raw_page = (m_set.group(1) or m_set.group(2) or "").strip()
+        ar_map = {
+            "الواي فاي": "wifi", "واي فاي": "wifi", "البلوتوث": "bluetooth", "بلوتوث": "bluetooth",
+            "الشاشة": "display", "الصوت": "sound", "البطارية": "battery", "الطاقة": "power",
+            "التخزين": "storage", "التطبيقات": "apps", "بدء التشغيل": "startup", "التحديثات": "updates",
+            "الحماية": "defender", "الخصوصية": "privacy", "الميكروفون": "mic", "الكاميرا": "camera",
+            "الكيبورد": "keyboard", "اللغة": "language", "الوقت": "datetime", "المظهر": "personalize",
+            "الثيمات": "themes", "شريط المهام": "taskbar", "الشبكة": "network", "الاشعارات": "notifications",
+            "الإشعارات": "notifications", "النظام": "about",
+        }
+        page = ar_map.get(re.sub(r"\s+", " ", raw_page), raw_page.replace("wi-fi", "wifi").replace("update", "updates").replace("updatess", "updates"))
+        return FastPathMatch(tool="open_windows_setting", args={"page": page}, arabic=arabic)
+
+    # 12) Safe offline calculator (e.g. "calc 2500*1.19", "احسب 1500/3")
+    m_calc = re.match(r"^(?:calc(?:ulate)?|احسب)\s+([0-9+\-*/().\s^×÷]+)$", low)
+    if m_calc and any(op in m_calc.group(1) for op in "+-*/^×÷"):
+        return FastPathMatch(tool="calculate_math", args={"expression": m_calc.group(1).strip()}, arabic=arabic)
+
+    return None
+
+
 def match_fast_path(prompt: str) -> FastPathMatch | None:
     """Return a deterministic tool match if the order is simple & unambiguous."""
     text = prompt.strip()
@@ -194,6 +333,11 @@ def match_fast_path(prompt: str) -> FastPathMatch | None:
     # Check system info FIRST (allows ? / ؟ for battery, Wi-Fi, IP, brightness, uptime questions).
     if _SYSINFO_RE.match(text):
         return FastPathMatch(tool="system_info", args={}, arabic=arabic)
+
+    # Check zero-cost native Windows utility controls (volume, media, brightness, clipboard, screenshot, quick actions).
+    win_match = match_win_control_fast_path(text, arabic)
+    if win_match is not None:
+        return win_match
 
     if "?" in text or "؟" in text:
         return None

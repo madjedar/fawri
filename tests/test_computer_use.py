@@ -29,7 +29,7 @@ def test_router_routes_capcut_and_arabic_gui_orders(tmp_path: Path):
     cfg = AppConfig(data_dir=str(tmp_path / "data"))
     reg = build_default_registry(UndoStore(cfg.history_dir(), cfg.backups_dir()), cfg)
     names = reg.names()
-    assert len(names) == 39
+    assert len(names) == 61
 
     cu_en = select_tools_for_prompt("In CapCut split the clip on the timeline and add text", names)
     assert "look_at_screen" in cu_en

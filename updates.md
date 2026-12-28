@@ -187,3 +187,13 @@
 - Added overlapping **command queuing** (`liveQueue` / `drainLiveQueue`) in `app.js` and `overlay.html` so consecutive spoken commands execute back-to-back without dropping audio while the previous action is running.
 - Added `voice_mode: bool` to `agent.py` & `server.py` (`/api/run` and `/ws/chat`): skips the extra follow-up LLM chatter step after action tools succeed (saving 1–3s per command across all ready providers) and keeps any fallback confirmation ultra-brief.
 - Kept streaming sentence-by-sentence TTS queue (`createSpeechQueue`) with prefetching & barge-in for users who explicitly enable `Speak replies aloud`.
+
+## 2026-12-28 — v0.2.6: Live Noise Gate & 61 Free Local Windows Tools
+- Added local pre-upload **noise gate** in `local_agent/static/voice.js` (`voicedFrames >= 4`, `peakRms >= max(0.024, noiseFloor * 3.0)`, `dur >= 320ms`) to drop clicks, coughs, and background rustle before hitting Whisper (saving Free `RPM` and Paid quota), plus clear `HTTP 429` cooldown messaging.
+- Added **22 new zero-cost offline Windows tools** (zero new pip dependencies, **`39` → `61` tools total!**):
+  - `local_agent/tools/win_controls.py` (6): `control_volume`, `control_media`, `set_brightness`, `clipboard_tool`, `take_screenshot`, `system_quick_action`.
+  - `local_agent/tools/win_power.py` (8): `manage_window`, `control_network`, `manage_power`, `open_windows_setting` (30+ `ms-settings:` URIs), `local_timer`, `clean_temp_files` (`dry_run=True` default), `manage_packages` (`winget`), `check_startup_and_processes`.
+  - `local_agent/tools/media_pdf_tools.py` (5): `convert_or_resize_image`, `pdf_utility` (merge/split/extract/info), `archive_tool` (safe zip/tar with zip-slip guard), `media_ffmpeg` (auto-detects local `ffmpeg`), `hash_or_find_duplicates`.
+  - `local_agent/tools/quick_utils.py` (3): `send_notification`, `text_transform`, `calculate_math` (safe AST evaluator, no `eval`).
+- Expanded AR/EN deterministic `fast_path.py` (`$0` API, `<0.1s`) and surgical `router.py` rules + `_SINGLE_STEP_DONE_TOOLS` in `agent.py` + `build_installer.ps1` hidden imports.
+- Added `tests/test_win_controls.py` and `tests/test_power_pack.py`; verified full suite **`85 passed`** (`13.41s`).

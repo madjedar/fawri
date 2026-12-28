@@ -335,6 +335,9 @@
     let noiseFloor = 0.008;
     let transcribing = false;
     let liveErrorStreak = 0;
+    let voicedFrames = 0;
+    let peakRms = 0;
+    let startNoiseFloor = 0.008;
 
     const speechQueue = createSpeechQueue({
       getEngine: () => {
@@ -435,7 +438,10 @@
         );
         const data = await resp.json().catch(() => ({}));
         if (!resp.ok) {
-          const msg = data.detail || `Voice HTTP ${resp.status}`;
+          const msg =
+            resp.status === 429
+              ? "تم بلوغ حد الطلبات — انتظر دقيقة وأعد تشغيل Live"
+              : data.detail || `Voice HTTP ${resp.status}`;
           const err = new Error(msg);
           err.status = resp.status;
           throw err;
@@ -554,10 +560,20 @@
         const dur = performance.now() - started;
         const usedMime = rec.mimeType || mime;
         const blob = new Blob(liveChunks, { type: usedMime || "audio/webm" });
+        const uttVoiced = voicedFrames;
+        const uttPeak = peakRms;
+        const uttFloor = startNoiseFloor;
         liveChunks = [];
+        voicedFrames = 0;
+        peakRms = 0;
         if (liveRecorder === rec) liveRecorder = null;
-        if (liveActive && dur >= 220) {
+        // Local zero-cost noise gate: drop clicks, coughs, and background rustle before calling Whisper!
+        const minPeak = Math.max(0.024, uttFloor * 3.0);
+        const likelyNoise = dur < 320 || uttVoiced < 4 || uttPeak < minPeak;
+        if (liveActive && !likelyNoise) {
           sendAudioForTranscription(blob, usedMime, "live");
+        } else if (liveActive && likelyNoise) {
+          onState("listening", "Live sync ON — filtered noise");
         }
       };
       rec.start();
@@ -674,6 +690,9 @@
                 aboveCount += 1;
                 if (aboveCount >= 4) {
                   aboveCount = 0;
+                  voicedFrames = 4;
+                  peakRms = rms;
+                  startNoiseFloor = noiseFloor;
                   speechQueue.cancel();
                   startLiveUtterance(s);
                 }
@@ -688,11 +707,16 @@
             } else {
               aboveCount += 1;
               if (aboveCount >= 2) {
+                voicedFrames = 2;
+                peakRms = rms;
+                startNoiseFloor = noiseFloor;
                 startLiveUtterance(s);
               }
             }
           } else {
-            if (rms >= threshold * 0.8) {
+            if (rms > peakRms) peakRms = rms;
+            if (rms >= threshold * 0.85) {
+              voicedFrames += 1;
               lastVoiceAt = now;
             }
             // Ultra-snappy instant-action cutoff in Live mode (480ms short command, 620ms longer).

@@ -135,15 +135,19 @@ class ToolRegistry:
 
 
 def build_default_registry(store: UndoStore, config: AppConfig) -> ToolRegistry:
-    """Register all 39 tools: files, system, docs, FTS5 index, UI auto, scheduler, and Computer Use."""
+    """Register all 61 zero-cost local tools across 11 modular tool suites."""
     from local_agent.scheduler import ScheduleStore
     from local_agent.tools.computer_use import register_computer_use_tools
     from local_agent.tools.docs import register_doc_tools
     from local_agent.tools.files import register_file_tools
+    from local_agent.tools.media_pdf_tools import register_media_pdf_tools
+    from local_agent.tools.quick_utils import register_quick_util_tools
     from local_agent.tools.scheduler_tools import register_scheduler_tools
     from local_agent.tools.search_index import register_search_index_tools
     from local_agent.tools.system import register_system_tools
     from local_agent.tools.ui_auto import register_ui_auto_tools
+    from local_agent.tools.win_controls import register_win_control_tools
+    from local_agent.tools.win_power import register_win_power_tools
 
     registry = ToolRegistry()
     register_file_tools(registry, store)
@@ -154,4 +158,8 @@ def build_default_registry(store: UndoStore, config: AppConfig) -> ToolRegistry:
     schedule_store = ScheduleStore(config.storage_dir() / "schedules.json")
     register_scheduler_tools(registry, schedule_store)
     register_computer_use_tools(registry)
+    register_win_control_tools(registry)
+    register_win_power_tools(registry)
+    register_media_pdf_tools(registry)
+    register_quick_util_tools(registry)
     return registry

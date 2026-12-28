@@ -58,6 +58,20 @@ _SINGLE_STEP_DONE_TOOLS = {
     "move_or_rename",
     "copy_path",
     "append_file",
+    "control_volume",
+    "control_media",
+    "set_brightness",
+    "clipboard_tool",
+    "take_screenshot",
+    "system_quick_action",
+    "manage_window",
+    "open_windows_setting",
+    "local_timer",
+    "send_notification",
+    "calculate_math",
+    "archive_tool",
+    "pdf_utility",
+    "convert_or_resize_image",
 }
 _FOLLOWUP_RE = re.compile(
     r"(\b(and|then|after|next|also|confirm|verify|summarize|explain)\b"

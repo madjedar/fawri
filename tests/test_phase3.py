@@ -45,7 +45,7 @@ def test_api_status_models_config_history_and_undo(tmp_path: Path):
     st = client.get("/api/status")
     assert st.status_code == 200
     body = st.json()
-    assert body["tools_count"] == 39
+    assert body["tools_count"] == 61
     assert body["hotkey"] == "Alt+Space"
 
     models = client.get("/api/models")

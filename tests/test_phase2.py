@@ -51,7 +51,7 @@ def test_fast_path_matches_simple_orders_and_skips_complex():
 def test_tool_router_shrinks_tool_count(env2):
     _cfg, _store, registry, _work = env2
     all_names = registry.names()
-    assert len(all_names) == 39
+    assert len(all_names) == 61
 
     pdf_tools = select_tools_for_prompt("لخص ملف PDF هذا", all_names)
     assert "read_pdf" in pdf_tools

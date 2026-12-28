@@ -83,7 +83,7 @@ def test_router_matches_phase4_domains(tmp_path: Path):
     cfg = AppConfig(data_dir=str(tmp_path / "data"))
     reg = build_default_registry(UndoStore(cfg.history_dir(), cfg.backups_dir()), cfg)
     names = reg.names()
-    assert len(names) == 39
+    assert len(names) == 61
 
     assert "search_index" in select_tools_for_prompt("ابحث في الفهرس عن الفاتورة", names)
     assert "list_open_windows" in select_tools_for_prompt("inspect open windows and click button", names)

@@ -1,6 +1,6 @@
 # Fawri (فَوري) — Desktop Assistant for Windows
 
-Bilingual (**Arabic & English**) Windows desktop assistant with an always-on floating quick bar (`Alt+Space`), frosted pearl-silver glass UI, live voice mode, document automation (PDF / Word / Excel RTL), system diagnostics, and **39 native Windows tools** with built-in safety (Recycle Bin deletes, automatic file backups, and one-click `Undo`).
+Bilingual (**Arabic & English**) Windows desktop assistant with an always-on floating quick bar (`Alt+Space`), frosted pearl-silver glass UI, silent instant-sync Live voice mode, document automation (PDF / Word / Excel RTL), offline media/PDF/archive tools, system diagnostics, and **61 native Windows tools** with built-in safety (Recycle Bin deletes, automatic file backups, and one-click `Undo`).
 
 ## Download
 Grab the latest standalone Windows installer (`Fawri-Setup-v*.exe` — no Python required) from **[GitHub Releases](https://github.com/madjedar/fawri/releases/latest)**.
@@ -13,7 +13,7 @@ python fawri_launcher.py
 
 Build the standalone Windows installer locally:
 ```powershell
-.\packaging\build_installer.ps1 -Version "0.2.5"
+.\packaging\build_installer.ps1 -Version "0.2.6"
 ```
 
 ## Safety Net

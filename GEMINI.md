@@ -1,7 +1,7 @@
 # GEMINI.md — Fawri (`local-agent`) Project Brain
 
 ## Thesis
-**Fawri (`local-agent`, v0.2.5)** is a bilingual (Arabic + English) Windows desktop AI assistant. It uses an online cloud LLM brain (Fawri Cloud Beta session via invite code & email, plus optional direct OpenAI-compatible providers for developers) while executing all **39 desktop tools locally on the PC** with a silent safety net (Windows Recycle Bin, file backups, Undo log, and execution history).
+**Fawri (`local-agent`, v0.2.6)** is a bilingual (Arabic + English) Windows desktop AI assistant. It uses an online cloud LLM brain (Fawri Cloud Beta session via invite code & email, plus optional direct OpenAI-compatible providers for developers) while executing all **61 desktop tools locally on the PC** with a silent safety net (Windows Recycle Bin, file backups, Undo log, and execution history).
 
 ## Tech Stack
 - **Language:** Python 3.14+ (`.venv` local virtual environment; standalone `Fawri.exe` via PyInstaller + NSIS installer)
@@ -15,7 +15,7 @@
 - **Desktop Backend & UI:** `FastAPI` localhost server (`127.0.0.1:8765`), WebSocket `/ws/chat`, frameless Edge/Chrome `--app=` launcher (`hotkey.py`), always-on system tray (`tray.py`), slim bottom bar (`Alt+Space` / `Ctrl+Alt+Space`) and full frosted glass UI (`static/`).
 - **Auto-Updater (`local_agent/updater.py`):** Non-blocking background update checker querying `https://fawri-website.pages.dev/api/releases/latest` every 12h (cached locally in `update_check.json`), semver comparison, per-version dismiss, strict HTTPS official-host allowlist (`github.com`, `objects.githubusercontent.com`, `fawri-website.pages.dev`), tray action, UI banner, and RTL release notes modal.
 - **Safety Layer:** `send2trash` (Windows Recycle Bin) + JSONL Undo/History logs + overwrite backups.
-- **Built-in Capabilities (39 local tools + Fast-Path + Learned Memory):**
+- **Built-in Capabilities (61 local tools + Fast-Path + Learned Memory):**
   - File management & smart organizer (`files.py`)
   - System commands, app/shortcut fuzzy launcher & info (`system.py`)
   - Document automation: PDF, DOCX, XLSX, CSV (`docs.py`)
@@ -23,7 +23,11 @@
   - Native Windows `.NET UIAutomationClient` text-tree control (`ui_auto.py`)
   - Persistent recurring task scheduler (`scheduler.py`, `scheduler_tools.py`)
   - DPI-aware Vision Computer Use (`computer_use.py`)
-  - PC diagnostics & cleanup (`pc_diagnostics.py`)
+  - PC diagnostics (`pc_diagnostics.py`)
+  - Zero-cost Windows controls: volume, media, brightness, clipboard, screenshot, quick actions (`win_controls.py`)
+  - Power-user controls: window snap/max/min, network/DNS/Wi-Fi, power plans, Settings URIs, timers, temp cleanup, `winget`, startup & ports (`win_power.py`)
+  - Offline media/PDF/archives/duplicates: Pillow image convert/resize, PDF merge/split/extract, safe zip/tar, local `ffmpeg`, SHA-256/duplicates (`media_pdf_tools.py`)
+  - Offline quick utils: toast notifications, text transforms, safe AST math calculator (`quick_utils.py`)
 
 ## Desktop UI Design Tokens (Locked — Liquid Frosted Pearl-Silver Glass)
 - Background gradient: `#697f8d` → `#98aab6` → `#cfd8df` → `#e9eff3`
@@ -46,7 +50,7 @@ local-agent/
 ├── packaging/                 # build_installer.ps1 & NSIS installer.nsi
 ├── .github/workflows/         # windows-build.yml (CI installer build)
 ├── local_agent/
-│   ├── __init__.py            # __version__ ("0.2.5")
+│   ├── __init__.py            # __version__ ("0.2.6")
 │   ├── __main__.py            # python -m local_agent
 │   ├── agent.py               # Bilingual ReAct/tool-calling loop + event emitter
 │   ├── bidi.py                # Terminal Arabic shaping & BiDi helper
@@ -64,12 +68,12 @@ local-agent/
 │   ├── updater.py             # Lightweight HTTPS-allowlisted auto-update checker
 │   ├── voice.py               # Cloud/Groq Whisper STT + Edge/browser TTS
 │   ├── static/                # Offline frosted glass UI, overlay bar & brand icon
-│   └── tools/                 # 39 local tools across 8 modular tool files
+│   └── tools/                 # 61 local tools across 12 modular tool files
 └── tests/                     # Unit & API tests across all phases and features
 ```
 
 ## Non-Negotiable Rules
-1. **Local Execution, Zero Secret Bundling:** All 39 tools run strictly on the user's PC. Never bundle `.env` files, API keys, or credentials inside installers or expose tokens via `/api/status`, `/api/config`, or UI modals.
+1. **Local Execution, Zero Secret Bundling:** All 61 tools run strictly on the user's PC. Never bundle `.env` files, API keys, or credentials inside installers or expose tokens via `/api/status`, `/api/config`, or UI modals.
 2. **All-Liberty Execution with Silent Safety Net:** Execute tool calls automatically while always:
    - Moving deletions to Windows Recycle Bin (`send2trash`), never permanent delete in dedicated tools.
    - Snapshotting overwritten files into `~/.local-agent/backups/` before overwriting/appending.

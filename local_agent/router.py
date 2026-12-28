@@ -114,6 +114,67 @@ _SPECIFIC_RULES: list[tuple[re.Pattern[str], list[str]]] = [
         ),
         ["open_app_or_path", "close_app"],
     ),
+    # Local zero-cost Windows controls (volume, media, brightness, clipboard, screenshot, quick actions)
+    (
+        re.compile(
+            r"\b(volume|mute|unmute|louder|quieter|media|pause|next\s+(?:song|track)|prev(?:ious)?\s+(?:song|track)|"
+            r"brightness|dim\s+screen|clipboard|lock\s+(?:screen|pc)|sleep\s+pc|recycle\s*bin|dark\s+mode|light\s+mode|show\s+desktop|minimize\s+all)\b"
+            r"|الصوت|اكتم|كتم|موسيقى|اغنية|أغنية|السطوع|سطوع|الحافظة|حافظة|اقفل\s+الشاشة|وضع\s+السكون|سلة\s+المحذوفات|الوضع\s+الليلي|الوضع\s+الداكن|الوضع\s+الفاتح|سطح\s+المكتب",
+            re.IGNORECASE,
+        ),
+        [
+            "control_volume",
+            "control_media",
+            "set_brightness",
+            "clipboard_tool",
+            "take_screenshot",
+            "system_quick_action",
+        ],
+    ),
+    # Power-user Windows controls (windows, network, power, settings URIs, timers, temp clean, winget, startup/ports)
+    (
+        re.compile(
+            r"\b(maximize|minimize|snap\s+(?:left|right)|flush\s+dns|ping|wi[- ]?fi|bluetooth|power\s+plan|high\s+performance|power\s+saver|"
+            r"shutdown|restart\s+explorer|windows?\s+settings?|ms-settings|timer|alarm|countdown|temp\s+files|winget|upgrade|startup\s+apps|port\s+\d+)\b"
+            r"|كبر\s+النافذة|صغر\s+النافذة|النافذة\s+(?:يمين|يسار)|تنظيف\s+dns|بلوتوث|خطة\s+الطاقة|إيقاف\s+التشغيل|مؤقت|منبه|ملفات\s+مؤقتة|بدء\s+التشغيل|منفذ|تحديثات\s+البرامج",
+            re.IGNORECASE,
+        ),
+        [
+            "manage_window",
+            "control_network",
+            "manage_power",
+            "open_windows_setting",
+            "local_timer",
+            "clean_temp_files",
+            "manage_packages",
+            "check_startup_and_processes",
+        ],
+    ),
+    # Offline media, image, PDF utility, zip/tar archives & duplicate/hash tools
+    (
+        re.compile(
+            r"\b(resize|convert\s+(?:image|photo|video|audio)|webp|grayscale|rotate\s+image|merge\s+pdf|split\s+pdf|extract\s+pages|"
+            r"zip|unzip|compress|extract\s+archive|tar\.gz|ffmpeg|extract\s+audio|mp3|trim\s+video|sha256|md5|checksum|duplicates?)\b"
+            r"|تحويل\s+(?:صورة|فيديو|صوت)|ضغط\s+(?:ملف|مجلد|فيديو|صورة)|فك\s+الضغط|دمج\s+pdf|تقسيم\s+pdf|استخراج\s+صفحات|استخراج\s+الصوت|ملفات\s+مكررة|بصمة\s+الملف",
+            re.IGNORECASE,
+        ),
+        [
+            "convert_or_resize_image",
+            "pdf_utility",
+            "archive_tool",
+            "media_ffmpeg",
+            "hash_or_find_duplicates",
+        ],
+    ),
+    # Offline quick utilities (toast notification, text transforms, safe math)
+    (
+        re.compile(
+            r"\b(notify|notification|toast|base64|url\s*encode|url\s*decode|format\s+json|dedupe|word\s+count|calculate|calc)\b"
+            r"|إشعار|اشعار|تنبيه|احسب|حاسبة|عد\s+الكلمات|تنسيق\s+json|مكررة\s+في\s+النص",
+            re.IGNORECASE,
+        ),
+        ["send_notification", "text_transform", "calculate_math"],
+    ),
     # System info / Battery / Network / Brightness / Uptime
     (
         re.compile(
